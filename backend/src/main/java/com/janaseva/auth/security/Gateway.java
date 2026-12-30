@@ -81,6 +81,7 @@ public class Gateway {
                             "/api/v1/auth/machine/token").permitAll()
                     .requestMatchers(HttpMethod.GET,
                             "/api/v1/auth/csrf",
+                            "/api/v1/auth/capabilities",
                             "/api/v1/auth/oauth/google/url",
                             "/api/v1/auth/oauth/google/callback").permitAll()
                     .requestMatchers("/api/v1/**").authenticated()

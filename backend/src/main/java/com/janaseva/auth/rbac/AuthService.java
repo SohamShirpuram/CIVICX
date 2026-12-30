@@ -163,8 +163,8 @@ public class AuthService {
             throw new BusinessException(HttpStatus.FORBIDDEN, "ACCOUNT_INELIGIBLE", "Account is not active");
         }
         var result = otpService.verifyOtp(new OtpDomain.OtpVerifyRequest(
-                challengeId, userId, txId, email, OtpChannel.EMAIL, OtpPurpose.PASSWORDLESS_LOGIN, otp));
-        otpService.consumeVerificationResult(result.receiptId(), OtpPurpose.PASSWORDLESS_LOGIN, userId, txId, OtpChannel.EMAIL, email);
+                challengeId, null, txId, email, OtpChannel.EMAIL, OtpPurpose.PASSWORDLESS_LOGIN, otp));
+        otpService.consumeVerificationResult(result.receiptId(), OtpPurpose.PASSWORDLESS_LOGIN, null, txId, OtpChannel.EMAIL, email);
 
         var actor = new Actor(userId, Actor.Kind.HUMAN, "ACTIVE", credVer, Actor.Assurance.BASIC,
                 null, null, null, Set.of(), Set.of());

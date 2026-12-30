@@ -62,6 +62,18 @@ public class AuthController {
     public record RecoveryRegenReq(@NotBlank String currentPassword) {}
     public record MachineTokenReq(@NotBlank String clientId, @NotBlank String clientSecret) {}
     public record TokenResp(UUID sessionId, String accessToken, long expiresInSeconds) {}
+    public record OtpRequestResp(UUID challengeId, UUID transactionId, OtpChannel channel, OtpPurpose purpose,
+                                 String maskedDestination, java.time.Instant expiresAt, OtpDomain.DeliveryStatus deliveryStatus) {}
+
+    @GetMapping("/capabilities")
+    public ApiResponse<Map<String, Boolean>> capabilities() {
+        return ApiResponse.ok(Map.of(
+                "emailOtp", flags.isAuthEmailOtpEnabled(),
+                "googleOAuth", flags.isAuthGoogleEnabled(),
+                "smsOtp", flags.isAuthSmsOtpEnabled(),
+                "whatsappOtp", flags.isAuthWhatsappOtpEnabled(),
+                "webauthn", flags.isAuthWebauthnEnabled()));
+    }
 
     @GetMapping("/csrf")
     public ResponseEntity<ApiResponse<Map<String, String>>> csrf(
@@ -95,7 +107,7 @@ public class AuthController {
     }
 
     @PostMapping("/citizen/otp/request")
-    public ApiResponse<OtpDomain.OtpChallengeSummary> requestEmailOtp(
+    public ApiResponse<OtpRequestResp> requestEmailOtp(
             @Valid @RequestBody OtpReq req, HttpServletRequest http) {
         if (!flags.isAuthEmailOtpEnabled()) {
             throw new BusinessException(HttpStatus.FORBIDDEN, "EMAIL_OTP_DISABLED", "Email OTP is disabled");
@@ -104,7 +116,9 @@ public class AuthController {
         var summary = otpService.requestOtp(new OtpDomain.OtpRequest(
                 null, txId, req.email(), OtpChannel.EMAIL, OtpPurpose.PASSWORDLESS_LOGIN,
                 req.language(), http.getRemoteAddr(), http.getHeader("X-Forwarded-For")));
-        return ApiResponse.ok(summary);
+        return ApiResponse.ok(new OtpRequestResp(
+                summary.challengeId(), txId, summary.channel(), summary.purpose(),
+                summary.maskedDestination(), summary.expiresAt(), summary.deliveryStatus()));
     }
 
     @PostMapping("/citizen/otp/login")

@@ -1,19 +1,21 @@
 import React, { useEffect, useState } from 'react';
-import { activateStaff } from '../api/staffApi.js';
+import { activateStaff, confirmInitialStaffTotp } from '../api/staffApi.js';
 import { getApiErrorMessage } from '../api/citizenApi.js';
 import { ROUTES } from '../navigation.js';
 
 /**
- * Single-use staff self-activation page (§8.1).
- * Extracts #token=... from URL fragment into memory and immediately strips it via history.replaceState.
+ * Single-use staff self-activation + mandatory TOTP MFA enrollment confirmation.
  */
 export default function StaffActivatePage({ onNavigate }) {
   const [token, setToken] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [email, setEmail] = useState('');
+  const [totpCode, setTotpCode] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [activatedInfo, setActivatedInfo] = useState(null);
+  const [mfaConfirmed, setMfaConfirmed] = useState(false);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -32,8 +34,8 @@ export default function StaffActivatePage({ onNavigate }) {
       setErrorMsg('Activation token is missing. Open the full link shared by your Administrator.');
       return;
     }
-    if (password.length < 10) {
-      setErrorMsg('Password must be at least 10 characters.');
+    if (password.length < 12) {
+      setErrorMsg('Password must be at least 12 characters.');
       return;
     }
     if (password !== confirmPassword) {
@@ -42,13 +44,28 @@ export default function StaffActivatePage({ onNavigate }) {
     }
     setIsLoading(true);
     try {
-      const result = await activateStaff({ token: token.trim(), password, confirmPassword });
+      const result = await activateStaff({ token: token.trim(), password });
       setActivatedInfo(result);
       setToken('');
-      setPassword('');
       setConfirmPassword('');
     } catch (err) {
       setErrorMsg(getApiErrorMessage(err, 'Activation failed.'));
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleConfirmMfa = async (e) => {
+    e.preventDefault();
+    setErrorMsg('');
+    setIsLoading(true);
+    try {
+      await confirmInitialStaffTotp({ email: email.trim(), password, code: totpCode.trim() });
+      setPassword('');
+      setTotpCode('');
+      setMfaConfirmed(true);
+    } catch (err) {
+      setErrorMsg(getApiErrorMessage(err, 'Invalid authenticator code.'));
     } finally {
       setIsLoading(false);
     }
@@ -60,15 +77,13 @@ export default function StaffActivatePage({ onNavigate }) {
         <div className="auth-heading">
           <span className="section-tag">Staff Onboarding</span>
           <h2>Activate Staff Account</h2>
-          <p>Set your password using the single-use 24-hour activation link provided by Admin.</p>
+          <p>Set your password and complete mandatory TOTP MFA enrollment.</p>
         </div>
 
-        {activatedInfo ? (
+        {mfaConfirmed ? (
           <div className="review-panel" role="status">
-            <h3>Account Activated</h3>
-            <p>
-              <strong>{activatedInfo.email}</strong> ({activatedInfo.role}) is now active.
-            </p>
+            <h3>MFA Confirmed &amp; Account Ready</h3>
+            <p>Your staff account and authenticator MFA are active.</p>
             <a
               href={ROUTES.STAFF_LOGIN}
               className="primary-btn"
@@ -77,6 +92,37 @@ export default function StaffActivatePage({ onNavigate }) {
               Proceed to Staff Sign In
             </a>
           </div>
+        ) : activatedInfo ? (
+          <form className="auth-form" onSubmit={handleConfirmMfa}>
+            {errorMsg && <p className="form-error-banner" role="alert">{errorMsg}</p>}
+            <div className="review-panel" role="status">
+              <h3>Mandatory MFA Enrollment</h3>
+              <p>Add this URI to your Authenticator app, then enter the 6-digit code below:</p>
+              <code style={{ wordBreak: 'break-all', display: 'block', marginTop: '6px' }}>
+                {activatedInfo.totpEnrollmentUri}
+              </code>
+            </div>
+            <div className="form-group">
+              <label htmlFor="mfaEmail">Official Email</label>
+              <input id="mfaEmail" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
+            </div>
+            <div className="form-group">
+              <label htmlFor="mfaCode">6-Digit Authenticator Code</label>
+              <input
+                id="mfaCode"
+                type="text"
+                inputMode="numeric"
+                pattern="[0-9]{6}"
+                maxLength={6}
+                value={totpCode}
+                onChange={(e) => setTotpCode(e.target.value)}
+                required
+              />
+            </div>
+            <button type="submit" className="primary-btn" disabled={isLoading}>
+              {isLoading ? 'Confirming MFA...' : 'Confirm MFA Enrollment'}
+            </button>
+          </form>
         ) : (
           <form className="auth-form" onSubmit={handleSubmit}>
             {errorMsg && <p className="form-error-banner" role="alert">{errorMsg}</p>}

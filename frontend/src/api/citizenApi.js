@@ -128,6 +128,43 @@ export async function revokeSessionById(sessionId) {
   return request(`/api/v1/auth/sessions/${encodeURIComponent(sessionId)}`, { method: 'DELETE' });
 }
 
+export async function fetchAuthCapabilities({ signal } = {}) {
+  return request('/api/v1/auth/capabilities', { method: 'GET', signal });
+}
+
+export async function fetchGoogleAuthUrl({ signal } = {}) {
+  return request('/api/v1/auth/oauth/google/url', { method: 'GET', signal });
+}
+
+export async function createGuestSession() {
+  return request('/api/v1/auth/guest/session', { method: 'POST' });
+}
+
+export async function changePassword({ currentPassword, newPassword }) {
+  return request('/api/v1/auth/password/change', {
+    method: 'POST',
+    json: { currentPassword, newPassword }
+  });
+}
+
+export async function enrollTotp() {
+  return request('/api/v1/auth/mfa/totp/enroll', { method: 'POST' });
+}
+
+export async function confirmTotp({ code }) {
+  return request('/api/v1/auth/mfa/totp/confirm', {
+    method: 'POST',
+    json: { code }
+  });
+}
+
+export async function regenerateRecoveryCodes({ currentPassword }) {
+  return request('/api/v1/auth/mfa/recovery/regenerate', {
+    method: 'POST',
+    json: { currentPassword }
+  });
+}
+
 // --- Profile (§6.3) ---
 
 export async function fetchProfile({ signal } = {}) {

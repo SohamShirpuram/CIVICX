@@ -87,6 +87,34 @@ export function clearCsrfToken() {
   csrfBootstrapPromise = null
 }
 
+/**
+ * Safe idempotent readiness check for Render Free cold starts.
+ * Never retries non-idempotent POST registration or OTP requests.
+ */
+export async function waitForBackendReady({ onWakingUp, signal } = {}) {
+  const delays = [1000, 2000, 4000]
+  for (let attempt = 0; attempt <= delays.length; attempt++) {
+    if (signal?.aborted) throw new ApiError('cancelled')
+    try {
+      const res = await fetch(resolveUrl('/actuator/health'), {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+        mode: RAW_BASE_URL ? 'cors' : 'same-origin',
+        credentials: RAW_BASE_URL ? 'include' : 'same-origin',
+        signal,
+      })
+      if (res.ok) return true
+    } catch {
+      // Transient cold-start wake-up error
+    }
+    if (attempt < delays.length) {
+      if (onWakingUp) onWakingUp(attempt + 1)
+      await new Promise((resolve) => setTimeout(resolve, delays[attempt]))
+    }
+  }
+  return false
+}
+
 function resolveUrl(path) {
   if (typeof path !== 'string' || !path.startsWith('/') || path.startsWith('//') || /[\\\s#]/.test(path)) {
     throw new TypeError('Expected a root-relative API path')
