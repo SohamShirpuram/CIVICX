@@ -1,11 +1,11 @@
 # JANA SEVA 3.0 / GURU V3 — Final Deployment Report
 
-- **Deployed Code Commit Hash (`guru feature/authentication-layer`)**: `567fd86b4d00633c654fef6fb18591a91deb596d` (`567fd86`)
-- **Backend Deployment Status**: **LIVE** (`dep-dcqnsnui0phs73c7kss0`, Render `srv-dcqe41ajnfac73f7lsi0`, finished `2026-12-30T22:01:38Z`)
-- **Frontend Deployment Status**: **LIVE** (`6b357f29d0176d21b1ffd1e5`, Netlify `nanded-muncipal-corp` / `0da3078a-238e-43e2-ad47-07c967936364`)
+- **Deployed Code Commit Hash (`guru feature/authentication-layer`)**: `18980f656d275c5b4959986541136fba31fe585e` (`18980f6`)
+- **Backend Deployment Status**: **LIVE** (`dep-dcqohmdg1s2s738vqqrg`, Render `srv-dcqe41ajnfac73f7lsi0`, finished `2026-12-30T22:46:40Z`)
+- **Frontend Deployment Status**: **LIVE** (`6b358594e16b858e5f25c4b4`, Netlify `nanded-muncipal-corp` / `0da3078a-238e-43e2-ad47-07c967936364`)
 - **Backend URL**: `https://guru-qyaw.onrender.com`
 - **Frontend URL**: `https://nanded-muncipal-corp.netlify.app`
-- **PostgreSQL Migration Status**: Flyway `V1`–`V19` validated and applied cleanly on Render PostgreSQL 18.7 (and verified locally on `pgvector/pgvector:pg18`, `pgvector=1.0.0`, `flyway_count=19`).
+- **PostgreSQL Migration Status**: Flyway `V1`–`V20` validated and applied cleanly on Render PostgreSQL 18.7 (`V20__nanded_municipal_master_data.sql` seeded `1` municipality `NWMC`, `10` departments, `10` demo wards, and `16` complaint categories as clearly labeled synthetic demonstration data).
 
 ## Render Environment Configuration Summary
 - **Active Flags**: `SPRING_PROFILES_ACTIVE=prod`, `DOCUMENT_UPLOAD_ENABLED=false`, `CLAMAV_ENABLED=false`, `GURU_AI_ENABLED=false`, `SEARCH_VECTOR_ENABLED=false`.
@@ -20,11 +20,15 @@
 - Removed endpoints (`/api/v1/auth/oauth/google/url`, `/api/v1/auth/citizen/otp/request`) & unauthenticated `/api/v1/citizen/profile` -> `HTTP 401`
 - Invalid email (`400`), weak password (`400`), duplicate email (`409`), wrong password (`401`) -> all rejected
 - Synthetic citizen registration (`POST /api/v1/auth/citizen/register`) -> `ACTIVE` immediately; immediate login (`POST /api/v1/auth/citizen/login`) + `/api/v1/auth/me` + `/api/v1/citizen/profile` + `/api/v1/search/grievances` -> `200 OK`
-- Guest session (`POST /api/v1/auth/guest/session`) -> `201 Created`
+- `GET /api/v1/citizen/complaints?page=0&size=5` -> `200 OK` (`success=True, count=0`)
+- `GET /api/v1/reference/municipalities`, `/departments`, `/wards`, `/categories`, `/categories?guestOnly=true` -> `200 OK` (`1` municipality `NWMC`, `10` departments, `10` wards, `16` total / `8` guest-eligible categories)
+- Live citizen complaint lifecycle (`POST /api/v1/citizen/complaints/drafts` -> `confirm` -> `queue-position` -> `tracking` -> 2nd complaint `POST /api/v1/grievances` -> `PATCH /api/v1/citizen/complaints/{id}` -> `queue-position` -> `history`) -> `JS-2026-54663501` started at position `1`, `JS-2026-16442966` created, `PATCH` returned `UPDATED` and repositioned `JS-2026-54663501` to queue position `2` (`history` actions count `2`)
+- Document upload while `DOCUMENT_UPLOAD_ENABLED=false` (`POST /api/v1/citizen/documents`) -> `HTTP 503` (`DOCUMENT_UPLOAD_DISABLED`)
+- Guest session (`POST /api/v1/auth/guest/session`) -> `201 Created` (`guestId` + `guestToken`); invalid guest tracking (`POST /api/v1/guest/grievances/track`) -> `403`
 - Logout (`POST /api/v1/auth/logout`) -> revokes session (`GET /api/v1/auth/me` returns `401`)
 
 ## Local Pre-Deployment Verification Summary
-- **Maven Clean Verify**: **130/130 passed** (`38/38` Surefire + `92/92` Failsafe, `0` failures, `0` errors, `0` skipped)
-- **JaCoCo Coverage**: Line **83.18%**, Branch **62.19%**, Method **84.90%**
-- **Docker 512 MiB Runtime (`jana-final-check:latest`)**: `311.1 MiB / 512 MiB` startup, `370.5 MiB / 512 MiB` post-traffic
+- **Maven Clean Verify**: **131/131 passed** (`38/38` Surefire + `93/93` Failsafe, `0` failures, `0` errors, `0` skipped)
+- **Frontend Production Build**: `npm run build` (`vite v8.4.4`, `VITE_API_BASE_URL=""`, `VITE_DEV_MOCK_MODE="false"`) succeeded (`852 ms`)
+- **Docker Build (`jana-v20-check:latest`)**: Succeeded cleanly
 - **Gitleaks**: `0` leaks in `backend/src`, `frontend/src`, and staged diffs
