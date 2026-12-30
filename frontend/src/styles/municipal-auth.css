@@ -1,0 +1,656 @@
+/* ==========================================================================
+   Shared Municipal Branding & Auth Design System
+   Used by BOTH Citizen Login (/login via Dashboard.jsx) and Officer Login (/officer).
+   Single source of truth for NWCMC header, official emblem, colors,
+   typography, cards, inputs, links, and footer.
+   ========================================================================== */
+
+:root {
+  --nwcmc-navy-deep: #071e3d;
+  --nwcmc-navy: #0b2c59;
+  --nwcmc-navy-mid: #123a70;
+  --nwcmc-heading: #14325c;
+  --nwcmc-bg: #f6f7fa;
+  --nwcmc-surface: #ffffff;
+  --nwcmc-surface-tint: #eef3f9;
+  --nwcmc-border: #dce2ec;
+  --nwcmc-border-soft: #d6deea;
+  --nwcmc-input-border: #ccd5e0;
+  --nwcmc-text: #132238;
+  --nwcmc-text-muted: #4a5568;
+  --nwcmc-link: #174172;
+  --nwcmc-peach-border: #f5c6a5;
+  --nwcmc-peach-text: #ffe5d1;
+  --nwcmc-footer-border: #e6a97b;
+  --nwcmc-accent-gold: #f5a623;
+  --nwcmc-font: "Noto Sans Devanagari", "Nirmala UI", "Segoe UI", Arial, sans-serif;
+}
+
+/* Shared brand lockup (ensures identical emblem & typography on both portals) */
+.nwcmc-brand-logo {
+  width: 70px;
+  height: 70px;
+  min-width: 70px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 2px solid var(--nwcmc-peach-border);
+  padding: 2px;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.25);
+}
+
+.nwcmc-brand-logo img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  border-radius: 50%;
+}
+
+.nwcmc-brand-text {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.nwcmc-brand-text h1,
+.nwcmc-brand-text .nwcmc-brand-title {
+  font-family: var(--nwcmc-font);
+  font-size: clamp(1.06em, 1.45vw, 1.32em);
+  font-weight: 800;
+  letter-spacing: 0;
+  margin: 0;
+  line-height: 1.38;
+  color: #ffffff;
+  overflow-wrap: break-word;
+}
+
+.nwcmc-brand-text p,
+.nwcmc-brand-text .nwcmc-brand-subtitle {
+  font-family: var(--nwcmc-font);
+  margin: 0;
+  font-size: 0.92em;
+  color: var(--nwcmc-peach-text);
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: 0;
+}
+
+/* Officer Auth Shell — mirrors Citizen Portal header, surface, card, & footer */
+.officer-portal.nwcmc-auth-page {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--nwcmc-bg);
+  color: var(--nwcmc-text);
+  font-family: var(--nwcmc-font);
+  font-size: 16px;
+  line-height: 1.55;
+}
+
+.officer-portal.nwcmc-auth-page :focus-visible {
+  outline: 3px solid var(--nwcmc-accent-gold);
+  outline-offset: 2px;
+}
+
+.nwcmc-auth-header {
+  background: var(--nwcmc-navy);
+  color: #ffffff;
+  box-shadow: 0 4px 18px rgba(7, 30, 61, 0.22);
+  position: relative;
+  z-index: 20;
+}
+
+.nwcmc-auth-utility {
+  background: var(--nwcmc-navy-deep);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+  font-size: 0.78rem;
+}
+
+.nwcmc-auth-utility-inner {
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: 6px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  color: #e2e8f0;
+  font-weight: 500;
+}
+
+.nwcmc-auth-utility-meta {
+  color: var(--nwcmc-peach-text);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.nwcmc-auth-header-main {
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: 12px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  background: linear-gradient(105deg, var(--nwcmc-navy), var(--nwcmc-navy-mid));
+}
+
+.nwcmc-auth-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  text-decoration: none;
+  color: #ffffff;
+}
+
+.nwcmc-auth-header-portal-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 7px 14px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.38);
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+  font-family: var(--nwcmc-font);
+  font-size: 0.84rem;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: background-color 0.16s ease, border-color 0.16s ease;
+}
+
+.nwcmc-auth-header-portal-btn:hover {
+  background: rgba(255, 255, 255, 0.2);
+  border-color: var(--nwcmc-peach-border);
+}
+
+.nwcmc-auth-main {
+  flex: 1 0 auto;
+  width: 100%;
+  padding: 36px 4%;
+  display: flex;
+  align-items: center;
+}
+
+.nwcmc-auth-split {
+  width: 100%;
+  max-width: 1180px;
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(320px, 0.95fr);
+  column-gap: 38px;
+  row-gap: 24px;
+  align-items: stretch;
+}
+
+.nwcmc-auth-card {
+  width: 100%;
+  min-width: 0;
+  background: var(--nwcmc-surface);
+  border: 1px solid var(--nwcmc-border);
+  border-top: 4px solid var(--nwcmc-heading);
+  border-radius: 10px;
+  box-shadow: 0 4px 14px rgba(20, 50, 92, 0.08);
+  padding: 32px;
+  display: flex;
+  flex-direction: column;
+}
+
+.nwcmc-auth-breadcrumb {
+  margin-bottom: 18px;
+}
+
+.nwcmc-auth-back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 7px 14px;
+  background: var(--nwcmc-surface-tint);
+  border: 1px solid var(--nwcmc-border-soft);
+  border-radius: 7px;
+  color: #102747;
+  font-family: var(--nwcmc-font);
+  font-size: 13px;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color 0.2s ease, border-color 0.2s ease;
+}
+
+.nwcmc-auth-back-link:hover {
+  background: #e1eaf6;
+  border-color: #102747;
+}
+
+.nwcmc-auth-tag {
+  display: inline-block;
+  align-self: flex-start;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #e8eef7;
+  color: var(--nwcmc-navy);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+  margin-bottom: 10px;
+}
+
+.nwcmc-auth-heading {
+  margin-bottom: 20px;
+}
+
+.nwcmc-auth-heading h1,
+.nwcmc-auth-heading h2 {
+  margin: 0 0 6px;
+  color: var(--nwcmc-heading);
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.nwcmc-auth-heading p {
+  margin: 0;
+  color: var(--nwcmc-text-muted);
+  font-size: 14.5px;
+  line-height: 1.55;
+}
+
+.nwcmc-auth-alert {
+  padding: 10px 13px;
+  border-radius: 7px;
+  margin-bottom: 16px;
+  font-size: 13.5px;
+  line-height: 1.45;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.nwcmc-auth-alert-error {
+  background: #fdeceb;
+  color: #b42318;
+  border: 1px solid #f5c2c0;
+  font-weight: 600;
+}
+
+.nwcmc-auth-alert-info {
+  background: #eaf2fb;
+  color: var(--nwcmc-heading);
+  border: 1px solid #bfdbfe;
+}
+
+.nwcmc-auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.nwcmc-auth-field {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+}
+
+.nwcmc-auth-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #102747;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.nwcmc-auth-label svg {
+  width: 15px;
+  height: 15px;
+  min-width: 15px;
+  min-height: 15px;
+  flex-shrink: 0;
+  color: var(--nwcmc-navy-mid);
+}
+
+.nwcmc-auth-input {
+  width: 100%;
+  min-height: 46px;
+  padding: 11px 14px;
+  border: 1px solid var(--nwcmc-input-border);
+  border-radius: 7px;
+  background: #ffffff;
+  color: var(--nwcmc-text);
+  font-family: var(--nwcmc-font);
+  font-size: 14px;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.nwcmc-auth-input:focus {
+  outline: none;
+  border-color: var(--nwcmc-accent-gold);
+  box-shadow: 0 0 0 3px rgba(245, 166, 35, 0.18);
+}
+
+.nwcmc-auth-password-row {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.nwcmc-auth-password-row .nwcmc-auth-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.nwcmc-auth-password-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 46px;
+  padding: 0 14px;
+  border: 1px solid var(--nwcmc-input-border);
+  border-radius: 7px;
+  background: #ffffff;
+  color: #102747;
+  font-family: var(--nwcmc-font);
+  font-size: 13.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: background-color 0.16s ease, border-color 0.16s ease;
+}
+
+.nwcmc-auth-password-toggle:hover {
+  background: var(--nwcmc-surface-tint);
+  border-color: #102747;
+}
+
+.nwcmc-auth-password-toggle svg {
+  width: 16px;
+  height: 16px;
+  min-width: 16px;
+  min-height: 16px;
+  flex-shrink: 0;
+}
+
+.nwcmc-auth-links-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.nwcmc-auth-link {
+  background: transparent;
+  border: 0;
+  padding: 4px 0;
+  color: var(--nwcmc-link);
+  font-family: var(--nwcmc-font);
+  font-size: 13.5px;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  line-height: 1.3;
+  cursor: pointer;
+}
+
+.nwcmc-auth-link:hover {
+  color: var(--nwcmc-navy-deep);
+}
+
+.nwcmc-auth-submit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 46px;
+  padding: 12px 20px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--nwcmc-navy);
+  color: #ffffff;
+  font-family: var(--nwcmc-font);
+  font-size: 14.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.nwcmc-auth-submit:hover:not(:disabled) {
+  background: var(--nwcmc-navy-mid);
+  box-shadow: 0 4px 12px rgba(11, 44, 89, 0.22);
+}
+
+.nwcmc-auth-submit:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.nwcmc-auth-submit svg {
+  width: 17px;
+  height: 17px;
+  min-width: 17px;
+  min-height: 17px;
+  flex-shrink: 0;
+}
+
+/* Right-side Officer Personnel Info Panel (matches Citizen carousel frame) */
+.nwcmc-auth-side-panel {
+  width: 100%;
+  min-width: 0;
+  border-radius: 10px;
+  border: 1px solid var(--nwcmc-border);
+  background: linear-gradient(145deg, var(--nwcmc-navy-deep) 0%, var(--nwcmc-navy) 52%, var(--nwcmc-navy-mid) 100%);
+  color: #ffffff;
+  box-shadow: 0 4px 14px rgba(20, 50, 92, 0.1), 0 1px 3px rgba(20, 50, 92, 0.06);
+  padding: 32px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 14px;
+}
+
+.nwcmc-auth-side-badge {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(245, 198, 165, 0.45);
+  color: var(--nwcmc-peach-text);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.25px;
+}
+
+.nwcmc-auth-side-badge svg {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+
+.nwcmc-auth-side-title {
+  margin: 0;
+  font-size: clamp(1.45rem, 2.1vw, 1.85rem);
+  font-weight: 700;
+  line-height: 1.25;
+  color: #ffffff;
+}
+
+.nwcmc-auth-side-desc {
+  margin: 0;
+  color: #dbe6f3;
+  font-size: 14.5px;
+  line-height: 1.6;
+}
+
+.nwcmc-auth-side-points {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.nwcmc-auth-side-points li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13.5px;
+  line-height: 1.4;
+  color: #edf3fa;
+}
+
+.nwcmc-auth-side-points svg {
+  width: 16px;
+  height: 16px;
+  min-width: 16px;
+  min-height: 16px;
+  flex-shrink: 0;
+  color: var(--nwcmc-accent-gold);
+}
+
+.nwcmc-auth-illustration {
+  width: 100%;
+  max-width: 340px;
+  height: auto;
+  display: block;
+  margin-top: 8px;
+}
+
+/* Shared deep-navy footer matching Citizen .portal-footer */
+.nwcmc-auth-footer {
+  background: var(--nwcmc-navy-deep);
+  border-top: 4px solid var(--nwcmc-footer-border);
+  color: #ffffff;
+  padding: 20px 4%;
+  text-align: center;
+}
+
+.nwcmc-auth-footer-inner {
+  max-width: 1200px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.nwcmc-auth-footer-brand {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #ffffff;
+  line-height: 1.4;
+}
+
+.nwcmc-auth-footer-disclaimer {
+  margin: 0;
+  font-size: 12.5px;
+  color: #b9c6d5;
+  line-height: 1.4;
+}
+
+/* Responsive Breakpoints (aligned with Citizen Portal) */
+@media (max-width: 1080px) {
+  .nwcmc-auth-split {
+    grid-template-columns: minmax(0, 1fr) minmax(300px, 0.9fr);
+    column-gap: 28px;
+  }
+}
+
+@media (max-width: 900px) {
+  .nwcmc-auth-main {
+    padding: 28px 4%;
+    align-items: flex-start;
+  }
+
+  .nwcmc-auth-split {
+    grid-template-columns: 1fr;
+    max-width: 580px;
+    gap: 22px;
+  }
+
+  .nwcmc-auth-illustration {
+    max-width: 280px;
+  }
+
+  .nwcmc-auth-footer-inner {
+    flex-direction: column;
+    text-align: center;
+  }
+}
+
+@media (max-width: 600px) {
+  .nwcmc-auth-main {
+    padding: 20px 14px;
+  }
+
+  .nwcmc-auth-card,
+  .nwcmc-auth-side-panel {
+    padding: 22px 18px;
+  }
+
+  .nwcmc-auth-heading h1,
+  .nwcmc-auth-heading h2 {
+    font-size: 22px;
+  }
+
+  .nwcmc-auth-utility-inner {
+    justify-content: center;
+    text-align: center;
+    padding: 6px 12px;
+  }
+
+  .nwcmc-auth-utility-meta {
+    display: none;
+  }
+
+  .nwcmc-auth-header-main {
+    padding: 10px 14px;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+}
+
+@media (max-width: 480px) {
+  .nwcmc-brand-logo {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+  }
+
+  .nwcmc-brand-text p,
+  .nwcmc-brand-text .nwcmc-brand-subtitle {
+    display: none;
+  }
+
+  .nwcmc-auth-header-portal-btn {
+    padding: 6px 10px;
+    font-size: 0.78rem;
+  }
+
+  .nwcmc-auth-footer {
+    padding: 16px 14px;
+  }
+}

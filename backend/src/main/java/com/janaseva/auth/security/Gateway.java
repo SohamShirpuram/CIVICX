@@ -52,6 +52,7 @@ public class Gateway {
                 .authorizeHttpRequests(a -> a
                     .requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
                     .requestMatchers(HttpMethod.POST,
+                            "/api/v1/guest/grievances/track",
                             "/api/v1/auth/citizen/register",
                             "/api/v1/auth/citizen/verify-email",
                             "/api/v1/auth/citizen/login",

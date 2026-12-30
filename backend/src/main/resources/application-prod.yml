@@ -1,6 +1,7 @@
 spring:
-  datasource.url: jdbc:postgresql://${JANA_PG_HOST}:${JANA_PG_PORT:5432}/${JANA_DATABASE}?sslmode=verify-full&connectTimeout=4&socketTimeout=10
+  datasource.url: jdbc:postgresql://${JANA_PG_HOST}:${JANA_PG_PORT:5432}/${JANA_DATABASE}?sslmode=verify-full&sslfactory=org.postgresql.ssl.DefaultJavaSSLFactory&connectTimeout=4&socketTimeout=10
   flyway:
+    url: jdbc:postgresql://${JANA_PG_HOST}:${JANA_PG_PORT:5432}/${JANA_DATABASE}?sslmode=verify-full&sslfactory=org.postgresql.ssl.DefaultJavaSSLFactory&connectTimeout=4&socketTimeout=10
     user: ${JANA_MIGRATION_USER:municipal_migration}
     password: ${JANA_MIGRATION_PASSWORD:${JANA_DB_PASSWORD}}
   data.redis:

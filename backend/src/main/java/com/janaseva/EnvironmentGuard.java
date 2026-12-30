@@ -21,7 +21,7 @@ class EnvironmentGuard {
             requireOneOf(env, "JANA_DATABASE");
             requireOneOf(env, "SPRING_DATA_REDIS_HOST", "JANA_REDIS_HOST");
             String url = env.getRequiredProperty("spring.datasource.url");
-            if (!url.matches("jdbc:postgresql://[A-Za-z0-9.-]+:[0-9]{1,5}/[A-Za-z0-9_-]+[?]sslmode=verify-full&connectTimeout=4&socketTimeout=10")
+            if (!url.matches("jdbc:postgresql://[A-Za-z0-9.-]+:[0-9]{1,5}/[A-Za-z0-9_-]+[?]sslmode=verify-full(&sslfactory=org\\.postgresql\\.ssl\\.DefaultJavaSSLFactory)?&connectTimeout=4&socketTimeout=10")
                     || !url.equals(env.getProperty("spring.flyway.url", url))
                     || env.containsProperty("spring.data.redis.url")
                     || !env.getRequiredProperty("spring.data.redis.ssl.enabled", Boolean.class))

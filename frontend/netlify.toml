@@ -1,0 +1,36 @@
+# Netlify Deployment Preparation — JANA SEVA 3.0 Frontend
+# Same-origin proxy forwards /api/v1/* to the Render backend so HttpOnly + SameSite=Strict
+# refresh cookies, Authorization: Bearer headers, and CSRF headers work securely.
+
+[build]
+  base = "frontend"
+  command = "npm run build"
+  publish = "dist"
+
+[[redirects]]
+  from = "/api/v1/*"
+  to = "https://guru-qyaw.onrender.com/api/v1/:splat"
+  status = 200
+  force = true
+
+# Never intercept legitimate /api requests with SPA fallback.
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
+
+[[headers]]
+  for = "/api/v1/*"
+  [headers.values]
+    Cache-Control = "no-store, no-cache, must-revalidate"
+    Pragma = "no-cache"
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Content-Type-Options = "nosniff"
+    X-Frame-Options = "DENY"
+    Referrer-Policy = "strict-origin-when-cross-origin"
+    Permissions-Policy = "microphone=(self), geolocation=(self), camera=(), payment=()"
+    Strict-Transport-Security = "max-age=31536000; includeSubDomains"
+    Content-Security-Policy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.tile.openstreetmap.org; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"

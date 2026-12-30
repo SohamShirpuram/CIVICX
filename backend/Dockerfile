@@ -6,9 +6,11 @@ COPY src src
 RUN --mount=type=cache,target=/root/.m2 mvn -B -ntp package
 
 FROM eclipse-temurin:21-jre-alpine
-RUN apk upgrade --no-cache
+RUN apk upgrade --no-cache && mkdir -p /app/keys && chown 10001:10001 /app/keys && chmod 700 /app/keys
 WORKDIR /app
 COPY --from=build /build/target/backend-1.0.0.jar app.jar
+COPY entrypoint.sh /app/entrypoint.sh
+RUN sed -i 's/\r$//' /app/entrypoint.sh && chmod 755 /app/entrypoint.sh
 USER 10001:10001
 ENV SPRING_PROFILES_ACTIVE=prod
-ENTRYPOINT ["java","-XX:MaxRAMPercentage=48","-XX:ActiveProcessorCount=2","-Duser.timezone=UTC","-jar","app.jar"]
+ENTRYPOINT ["/app/entrypoint.sh"]

@@ -47,6 +47,19 @@ class HumanKeysTest {
         assertThrows(GeneralSecurityException.class,()->config.humanKeys(env));
     }
 
+    @Test void base64Pkcs8RoundTripAndContinuity(@TempDir Path decodedDir) throws Exception {
+        String b64 = Base64.getEncoder().encodeToString(pair.getPrivate().getEncoded());
+        Files.write(decodedDir.resolve("active.pk8"), Base64.getDecoder().decode(b64));
+        var env = new MockEnvironment();
+        env.setActiveProfiles("prod");
+        env.setProperty("JANA_PROD_KEYS", decodedDir.toString());
+        env.setProperty("JANA_JWT_ISSUER", "https://issuer.example");
+        var loaded = new HumanKeys.Config().humanKeys(env);
+        assertEquals(keys.active, loaded.active);
+        String token = loaded.sign(user, sid, time);
+        assertEquals(sid, keys.verify(token, time).session());
+    }
+
     @Test void rotationAndRestart() throws Exception {
         String token=keys.sign(user,sid,time);
         assertEquals(sid,new HumanKeys("https://issuer.example",dir).verify(token,time).session());

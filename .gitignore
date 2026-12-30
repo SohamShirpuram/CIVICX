@@ -2,6 +2,8 @@
 !.env.example
 *.log
 target/
+node_modules/
+dist/
 .local/
 *.pem
 *.key
@@ -19,6 +21,5 @@ datasets/
 models/
 *.pk8
 *.der
-
 *.dpapi
 *.bak
