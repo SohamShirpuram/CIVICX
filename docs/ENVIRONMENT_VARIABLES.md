@@ -5,7 +5,7 @@
 | `JANA_PG_HOST`, `JANA_PG_PORT`, `JANA_DATABASE` | Yes | PostgreSQL host, port, database name (`render.yaml` `fromDatabase`) |
 | `JANA_DB_USER`, `JANA_DB_PASSWORD` | Yes | Runtime least-privilege DB user (`municipal_app`) |
 | `JANA_MIGRATION_USER`, `JANA_MIGRATION_PASSWORD` | Yes | Flyway migration DB user (`municipal_migration`) |
-| `SPRING_DATA_REDIS_HOST`, `PORT`, `USERNAME`, `PASSWORD`, `SSL_ENABLED` | Yes | Upstash Redis TLS connection (`skilled-turtle-265354.upstash.io:6379`) |
+| `SPRING_DATA_REDIS_HOST`, `PORT`, `USERNAME`, `PASSWORD`, `SSL_ENABLED` | Yes | Upstash Redis TLS connection |
 | `JANA_PROD_KEYS` | Yes | Persistent RS256 RSA keypair (avoid regenerating on restart) |
 | `JANA_JWT_ISSUER` | Yes | JWT issuer URI |
 | `JANA_OTP_HMAC_SECRET` | Yes | Keyed HMAC secret for 6-digit email OTPs |
@@ -20,4 +20,5 @@
 | `AUTH_WEBAUTHN_ENABLED`, `JANA_WEBAUTHN_RP_ID`, `JANA_WEBAUTHN_ALLOWED_ORIGINS` | No (`false` default) | Passkey/WebAuthn settings |
 | `AUTH_SMS_OTP_ENABLED`, `AUTH_WHATSAPP_OTP_ENABLED` | No (`false`) | Postponed providers |
 | `CLAMAV_ENABLED`, `CLAMAV_HOST`, `CLAMAV_PORT` | No (`false` default) | Optional external ClamAV `zINSTREAM` scanner (`3310`) |
-| `GURU_AI_ENABLED`, `GURU_AI_BASE_URL`, `GURU_AI_CLIENT_ID`, `GURU_AI_CLIENT_SECRET` | No (`false` default) | External GURU V3 AI service |
+| `SEARCH_VECTOR_ENABLED` | No (`false` default) | Enables `pgvector` cosine similarity retrieval/duplicate matching when real embeddings are present |
+| `GURU_AI_ENABLED`, `GURU_AI_MODE`, `GURU_AI_BASE_URL`, `GURU_AI_MODEL_ID`, `GURU_AI_API_TOKEN`, `GURU_AI_CLIENT_ID`, `GURU_AI_CLIENT_SECRET` | No (`false` default) | External GURU V3 AI service |

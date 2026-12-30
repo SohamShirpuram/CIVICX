@@ -1,7 +1,7 @@
 name: jana-foundation
 services:
   postgres:
-    image: postgres:17-alpine
+    image: pgvector/pgvector:pg17
     command: ["postgres", "-c", "hba_file=/etc/pg_hba.conf"]
     environment:
       POSTGRES_DB: janaseva

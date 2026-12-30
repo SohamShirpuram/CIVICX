@@ -100,6 +100,8 @@ services:
         sync: false
       - key: GURU_AI_ENABLED
         value: "false"
+      - key: SEARCH_VECTOR_ENABLED
+        value: "false"
       - key: GURU_AI_BASE_URL
         value: ""
       - key: GURU_AI_CLIENT_ID

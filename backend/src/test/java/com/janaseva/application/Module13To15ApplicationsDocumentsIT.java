@@ -25,7 +25,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @SpringBootTest
 @ActiveProfiles("test")
 class Module13To15ApplicationsDocumentsIT {
-    @Container static final PostgreSQLContainer db = new PostgreSQLContainer("postgres:17-alpine");
+    @Container static final PostgreSQLContainer db = new PostgreSQLContainer(org.testcontainers.utility.DockerImageName.parse("pgvector/pgvector:pg17").asCompatibleSubstituteFor("postgres"));
     @Container static final GenericContainer<?> cache = new GenericContainer<>("redis:7-alpine").withExposedPorts(6379);
 
     @DynamicPropertySource
@@ -56,7 +56,7 @@ class Module13To15ApplicationsDocumentsIT {
         jdbc.update("insert into foundation.departments(id, municipality_id, code, name) values (?, ?, ?, ?)", dept, muni, "D-" + dept.toString().substring(0, 6).toUpperCase(), "Birth & Death");
 
         UUID svcId = apps.registerServiceType(muni, "BIRTH_CERT_" + muni.toString().substring(0, 4).toUpperCase(),
-                "Birth Certificate", "जन्म प्रमाणपत्र", "जन्म प्रमाण पत्र", dept, "HOSPITAL_SLIP,ID_PROOF");
+                "Birth Certificate", "à¤œà¤¨à¥à¤® à¤ªà¥à¤°à¤®à¤¾à¤£à¤ªà¤¤à¥à¤°", "à¤œà¤¨à¥à¤® à¤ªà¥à¤°à¤®à¤¾à¤£ à¤ªà¤¤à¥à¤°", dept, "HOSPITAL_SLIP,ID_PROOF");
 
         // Guest blocked from Pipeline B
         BusinessException guestDenied = assertThrows(BusinessException.class,

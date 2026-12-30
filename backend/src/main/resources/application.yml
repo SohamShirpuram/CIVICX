@@ -58,3 +58,5 @@ jana:
     auth-webauthn-enabled: ${AUTH_WEBAUTHN_ENABLED:false}
     outbox-enabled: true
     notifications-mock-enabled: false
+  search:
+    vector-enabled: ${SEARCH_VECTOR_ENABLED:false}

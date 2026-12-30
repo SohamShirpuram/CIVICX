@@ -39,7 +39,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 class SessionIT {
     static final String password=UUID.randomUUID().toString();
-    @Container static PostgreSQLContainer pg=new PostgreSQLContainer("postgres:17-alpine").withPassword(password);
+    @Container static PostgreSQLContainer pg=new PostgreSQLContainer(org.testcontainers.utility.DockerImageName.parse("pgvector/pgvector:pg17").asCompatibleSubstituteFor("postgres")).withPassword(password);
     @Container static GenericContainer<?> redis=new GenericContainer<>("redis:7-alpine").withExposedPorts(6379)
             .withEnv("REDISCLI_AUTH",password)
             .withCommand("sh","-ec","""
@@ -122,7 +122,7 @@ class SessionIT {
 
     @Test @Order(1) @DirtiesContext void beforeRestart(@Autowired Flyway flyway) {
         flyway.validate();
-        assertEquals("17",flyway.info().current().getVersion().toString());
+        assertEquals("18",flyway.info().current().getVersion().toString());
         previous=open(user,true);
         previousUser=user;
         advance(870);

@@ -28,7 +28,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @SpringBootTest
 @ActiveProfiles("test")
 class Module9To12WorkflowSlaIT {
-    @Container static final PostgreSQLContainer db = new PostgreSQLContainer("postgres:17-alpine");
+    @Container static final PostgreSQLContainer db = new PostgreSQLContainer(org.testcontainers.utility.DockerImageName.parse("pgvector/pgvector:pg17").asCompatibleSubstituteFor("postgres"));
     @Container static final GenericContainer<?> cache = new GenericContainer<>("redis:7-alpine").withExposedPorts(6379);
 
     @DynamicPropertySource
@@ -75,7 +75,7 @@ class Module9To12WorkflowSlaIT {
 
         UUID catId = categories.createCategory(null, new CategoryService.CreateCategoryCommand(
                 muni, null, "POTHOLE_" + muni.toString().substring(0, 4).toUpperCase(),
-                "Pothole", "खड्डे", "गड्ढा", dept, sec, "MODERATE", false, 48, 24));
+                "Pothole", "à¤–à¤¡à¥à¤¡à¥‡", "à¤—à¤¡à¥à¤¢à¤¾", dept, sec, "MODERATE", false, 48, 24));
 
         var g1 = grievances.submit(new GrievanceService.SubmitCommand(
                 muni, ward, catId, null, citizen1, "CITIZEN", null,

@@ -31,7 +31,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @SpringBootTest
 @ActiveProfiles("test")
 class Module6To8SeverityRoutingQueueIT {
-    @Container static final PostgreSQLContainer db = new PostgreSQLContainer("postgres:17-alpine");
+    @Container static final PostgreSQLContainer db = new PostgreSQLContainer(org.testcontainers.utility.DockerImageName.parse("pgvector/pgvector:pg17").asCompatibleSubstituteFor("postgres"));
     @Container static final GenericContainer<?> cache = new GenericContainer<>("redis:7-alpine").withExposedPorts(6379);
 
     @DynamicPropertySource
@@ -69,7 +69,7 @@ class Module6To8SeverityRoutingQueueIT {
 
         UUID catId = categories.createCategory(null, new CategoryService.CreateCategoryCommand(
                 muni, null, "STREET_LIGHT_" + muni.toString().substring(0, 4).toUpperCase(),
-                "Street Light", "पथदिवे", "स्ट्रीट लाइट", dept, null, "MODERATE", false, 48, 24));
+                "Street Light", "à¤ªà¤¥à¤¦à¤¿à¤µà¥‡", "à¤¸à¥à¤Ÿà¥à¤°à¥€à¤Ÿ à¤²à¤¾à¤‡à¤Ÿ", dept, null, "MODERATE", false, 48, 24));
 
         UUID citizen = UUID.randomUUID();
         UUID officer = UUID.randomUUID();

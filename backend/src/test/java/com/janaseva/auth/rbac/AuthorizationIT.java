@@ -29,7 +29,7 @@ import static com.janaseva.auth.rbac.Action.*;
 @Testcontainers
 @Transactional
 class AuthorizationIT {
-    @Container static PostgreSQLContainer db = new PostgreSQLContainer("postgres:17-alpine")
+    @Container static PostgreSQLContainer db = new PostgreSQLContainer(org.testcontainers.utility.DockerImageName.parse("pgvector/pgvector:pg17").asCompatibleSubstituteFor("postgres"))
             .withPassword(UUID.randomUUID().toString());
 
     @DynamicPropertySource

@@ -72,6 +72,17 @@ public class Gateway {
                     .anyRequest().denyAll()).build();
     }
 
+    public static String resolveClientIp(jakarta.servlet.http.HttpServletRequest req, java.util.Set<String> trustedProxies) {
+        String remote = req.getRemoteAddr();
+        if (trustedProxies != null && trustedProxies.contains(remote)) {
+            String cf = req.getHeader("CF-Connecting-IP");
+            if (cf != null && !cf.isBlank()) return cf.strip();
+            String xff = req.getHeader("X-Forwarded-For");
+            if (xff != null && !xff.isBlank()) return xff.split(",")[0].strip();
+        }
+        return remote;
+    }
+
     public static void error(HttpServletResponse r, int status) throws IOException {
         r.setStatus(status);
         r.setContentType("application/json");

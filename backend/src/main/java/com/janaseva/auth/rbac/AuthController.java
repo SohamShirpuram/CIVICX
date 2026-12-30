@@ -185,6 +185,21 @@ public class AuthController {
                 .body(ApiResponse.ok(new TokenResp(pair.session, pair.access, 900)));
     }
 
+    @GetMapping("/me")
+    public ApiResponse<Map<String, Object>> me(Authentication auth) {
+        if (!(auth.getPrincipal() instanceof Actor actor) || actor.kind() == Actor.Kind.SERVICE) {
+            throw new org.springframework.web.server.ResponseStatusException(HttpStatus.FORBIDDEN, "HUMAN_OR_GUEST_ONLY");
+        }
+        sessions.touchCurrent();
+        return ApiResponse.ok(Map.of(
+                "id", actor.id(),
+                "kind", actor.kind().name(),
+                "status", actor.status(),
+                "assurance", actor.assurance().name(),
+                "sessionId", actor.session(),
+                "roles", actor.roles().stream().map(Actor.Binding::role).distinct().sorted().toList()));
+    }
+
     @GetMapping("/sessions")
     public ApiResponse<List<HumanSessions.Device>> listSessions() {
         sessions.touchCurrent();

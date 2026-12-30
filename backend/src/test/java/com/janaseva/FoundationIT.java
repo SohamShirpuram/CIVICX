@@ -25,7 +25,7 @@ import static org.junit.jupiter.api.Assertions.*;
     properties = "JANA_ORIGINS=https://trusted.example")
 class FoundationIT {
     static final String password = UUID.randomUUID().toString();
-    @Container static final PostgreSQLContainer db = new PostgreSQLContainer("postgres:17-alpine")
+    @Container static final PostgreSQLContainer db = new PostgreSQLContainer(org.testcontainers.utility.DockerImageName.parse("pgvector/pgvector:pg17").asCompatibleSubstituteFor("postgres"))
         .withPassword(password);
     @Container static final GenericContainer<?> cache = new GenericContainer<>("redis:7-alpine")
         .withExposedPorts(6379).withCommand("redis-server", "--requirepass", password);
@@ -61,7 +61,7 @@ class FoundationIT {
         flyway.validate();
         var applied = java.util.Arrays.stream(flyway.info().applied())
                 .filter(m -> m.getScript().endsWith(".sql")).toList();
-        assertEquals(17, applied.size());
+        assertEquals(18, applied.size());
         assertEquals(-964167677, applied.getFirst().getChecksum());
         var checksum = applied.getLast().getChecksum();
         assertNotNull(checksum);

@@ -43,7 +43,7 @@ with tempfile.TemporaryDirectory(dir='.local') as tmp:
         shutil.copy(path/'key',certs/'key')
         pg = start('postgres','-v',f'{certs}:/cert:ro','-v',f'{Path("infra/init.sh").resolve()}:/docker-entrypoint-initdb.d/init.sh:ro',
             '-e','POSTGRES_DB=janaseva','-e','POSTGRES_PASSWORD','-e','DB_PASSWORD','-e','MIGRATION_PASSWORD',
-            'postgres:17-alpine','sh','-ec','cp /cert/key /tmp/key; chmod 600 /tmp/key; chown postgres /tmp/key; exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/cert/public/root.crt -c ssl_key_file=/tmp/key')
+            'pgvector/pgvector:pg17','sh','-ec','cp /cert/key /tmp/key; chmod 600 /tmp/key; chown postgres /tmp/key; exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/cert/public/root.crt -c ssl_key_file=/tmp/key')
         start('redis','-v',f'{certs}:/cert:ro','-e','JANA_REDIS_PASSWORD','redis:7-alpine','sh','-ec',
               'exec redis-server --requirepass "$JANA_REDIS_PASSWORD" --port 0 --tls-port 6379 --tls-auth-clients no --tls-key-file /cert/key --tls-cert-file /cert/public/root.crt --tls-ca-cert-file /cert/public/root.crt')
         for _ in range(35):
@@ -63,6 +63,8 @@ with tempfile.TemporaryDirectory(dir='.local') as tmp:
             '-v',f'{pub}:/tmp/.postgresql:ro','jana-final:verify')
         for _ in range(60):
             if docker('inspect','-f','{{.State.Running}}',app) != 'true':
+                print(subprocess.run(['docker','logs',app],capture_output=True,text=True).stdout)
+                print(subprocess.run(['docker','logs',app],capture_output=True,text=True).stderr)
                 raise RuntimeError('production startup failed')
             probe = subprocess.run(['docker','exec',app,'wget','-qO-','http://127.0.0.1:8080/actuator/health'],capture_output=True)
             if probe.returncode == 0 and json.loads(probe.stdout.decode()).get('status') == 'UP':

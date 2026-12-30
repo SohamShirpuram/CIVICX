@@ -41,7 +41,7 @@ class DefenceInDepthSecurityIT {
     static final String PASSWORD = UUID.randomUUID().toString();
 
     @Container
-    static final PostgreSQLContainer db = new PostgreSQLContainer("postgres:17-alpine")
+    static final PostgreSQLContainer db = new PostgreSQLContainer(org.testcontainers.utility.DockerImageName.parse("pgvector/pgvector:pg17").asCompatibleSubstituteFor("postgres"))
             .withPassword(PASSWORD);
 
     @Container

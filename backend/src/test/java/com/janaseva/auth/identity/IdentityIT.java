@@ -19,7 +19,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @ActiveProfiles("test")
 @Testcontainers
 class IdentityIT {
-    @Container static PostgreSQLContainer db = new PostgreSQLContainer("postgres:17-alpine")
+    @Container static PostgreSQLContainer db = new PostgreSQLContainer(org.testcontainers.utility.DockerImageName.parse("pgvector/pgvector:pg17").asCompatibleSubstituteFor("postgres"))
             .withPassword(UUID.randomUUID().toString());
 
     @DynamicPropertySource
@@ -94,10 +94,10 @@ class IdentityIT {
 
     @Test void upgradeAndMetadata(@Autowired Flyway flyway) {
         flyway.validate();
-        assertEquals("17", flyway.info().current().getVersion().toString());
+        assertEquals("18", flyway.info().current().getVersion().toString());
         assertEquals(0, flyway.migrate().migrationsExecuted);
-        assertEquals(62, count("information_schema.tables where table_schema='foundation' and table_name <> 'flyway_schema_history'"));
-        assertEquals(62, count("information_schema.columns where table_schema='foundation' and column_name='id' and data_type='uuid'"));
+        assertEquals(65, count("information_schema.tables where table_schema='foundation' and table_name <> 'flyway_schema_history'"));
+        assertEquals(65, count("information_schema.columns where table_schema='foundation' and column_name='id' and data_type='uuid'"));
         assertEquals(0, count("information_schema.referential_constraints where constraint_schema='foundation' and delete_rule <> 'RESTRICT'"));
         assertEquals(1, count("pg_indexes where schemaname='foundation' and indexname='verified_identifier'"));
     }

@@ -22,6 +22,7 @@
 ## Authenticated Auth & Session Endpoints (`HumanBearer` RS256 JWT)
 | Method | Path | Authorization | Purpose |
 |---|---|---|---|
+| `GET` | `/api/v1/auth/me` | Authenticated Human / Guest | Safe current identity & session summary |
 | `GET` | `/api/v1/auth/sessions` | Authenticated Human | List active device sessions |
 | `GET` | `/api/v1/auth/login-history` | Authenticated Human | List recent login history |
 | `DELETE` | `/api/v1/auth/sessions/{id}` | Authenticated Human | Revoke single device session |
@@ -41,6 +42,7 @@
 | `GET` | `/api/v1/grievances/{id}` | Owner | Get owned grievance |
 | `GET` | `/api/v1/grievances/{id}/queue-position` | Owner | Get non-sensitive FIFO lane position |
 | `GET` | `/api/v1/tracking/citizen/{publicRef}` | Owner | Track owned grievance by `publicRef` |
+| `GET` | `/api/v1/search/grievances` | Authenticated | Scoped grievance search (Exact + FTS + `pg_trgm` + optional `pgvector` RRF) |
 | `POST` | `/api/v1/applications` | Authenticated Citizen | Create Pipeline B municipal application draft |
 | `GET` | `/api/v1/analytics/municipality/{municipalityId}` | `@access.directory()` | Scoped municipal analytics |
 | `GET` | `/api/v1/openapi.json` | Authenticated | Lightweight OpenAPI 3.1 contract |

@@ -28,7 +28,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @SpringBootTest
 @ActiveProfiles("test")
 class PhaseQConcurrency50IT {
-    @Container static final PostgreSQLContainer db = new PostgreSQLContainer("postgres:17-alpine");
+    @Container static final PostgreSQLContainer db = new PostgreSQLContainer(org.testcontainers.utility.DockerImageName.parse("pgvector/pgvector:pg17").asCompatibleSubstituteFor("postgres"));
     @Container static final GenericContainer<?> cache = new GenericContainer<>("redis:7-alpine").withExposedPorts(6379);
 
     @DynamicPropertySource
@@ -58,7 +58,7 @@ class PhaseQConcurrency50IT {
         jdbc.update("insert into foundation.wards(id, municipality_id, code, name) values (?, ?, ?, ?)", ward, muni, "W1", "Ward 1");
         UUID catId = categories.createCategory(null, new CategoryService.CreateCategoryCommand(
                 muni, null, "PERF_" + muni.toString().substring(0, 4).toUpperCase(),
-                "Perf Cat", "श्रेणी", "श्रेणी", dept, null, "MODERATE", false, 48, 24));
+                "Perf Cat", "à¤¶à¥à¤°à¥‡à¤£à¥€", "à¤¶à¥à¤°à¥‡à¤£à¥€", dept, null, "MODERATE", false, 48, 24));
 
         for (int level : List.of(10, 25, 50)) {
             long startNs = System.nanoTime();

@@ -1,10 +1,18 @@
-# Database Provisioning Guide (Render PostgreSQL 17)
+# Database Provisioning Guide (Render PostgreSQL 17 + pgvector)
 
 ## 1. Migration vs Runtime Identity Separation
-- **Migration User (`JANA_MIGRATION_USER`):** `municipal_migration` (provisioned by Render PostgreSQL Blueprint in [render.yaml](file:///C:/Projects/GURU/render.yaml)). Runs Flyway migrations `V1`–`V17` under schema `foundation`.
+- **Migration User (`JANA_MIGRATION_USER`):** `municipal_migration` (provisioned by Render PostgreSQL Blueprint in [render.yaml](file:///C:/Projects/GURU/render.yaml)). Runs Flyway migrations `V1`–`V18` under schema `foundation`.
 - **Runtime User (`JANA_DB_USER`):** `municipal_app` (least-privilege application user).
 
-## 2. Manual Provisioning Steps on Render PostgreSQL
+## 2. Extension Prerequisite (`pg_trgm` & `pgvector`)
+Flyway `V18__hybrid_search_pgvector_rag.sql` uses `pg_trgm` and `vector` (`pgvector`, `vector(384)` with HNSW `vector_cosine_ops` index `idx_grievances_embedding_hnsw`). Because `REVOKE CREATE ON SCHEMA public FROM PUBLIC` is enforced, verify/create these extensions as the Render database owner/superuser **before** starting the application:
+```sql
+CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public;
+CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public;
+```
+*(In local Docker/smoke testing, `infra/init.sh` pre-creates both extensions on `pgvector/pgvector:pg17`.)*
+
+## 3. Manual Provisioning Steps on Render PostgreSQL
 Connect to `jana-seva-db` as `municipal_migration` and execute:
 ```sql
 CREATE ROLE municipal_app WITH LOGIN PASSWORD '<STRONG_GENERATED_PASSWORD>';

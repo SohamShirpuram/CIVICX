@@ -29,7 +29,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @SpringBootTest
 @ActiveProfiles("test")
 class Module16To18AiNotifyAnalyticsIT {
-    @Container static final PostgreSQLContainer db = new PostgreSQLContainer("postgres:17-alpine");
+    @Container static final PostgreSQLContainer db = new PostgreSQLContainer(org.testcontainers.utility.DockerImageName.parse("pgvector/pgvector:pg17").asCompatibleSubstituteFor("postgres"));
     @Container static final GenericContainer<?> cache = new GenericContainer<>("redis:7-alpine").withExposedPorts(6379);
 
     @DynamicPropertySource
@@ -73,7 +73,7 @@ class Module16To18AiNotifyAnalyticsIT {
 
         UUID catId = categories.createCategory(null, new CategoryService.CreateCategoryCommand(
                 muni, null, "WASTE_" + muni.toString().substring(0, 4).toUpperCase(),
-                "Waste", "कचरा", "कचरा", dept, null, "MINOR", true, 48, 24));
+                "Waste", "à¤•à¤šà¤°à¤¾", "à¤•à¤šà¤°à¤¾", dept, null, "MINOR", true, 48, 24));
 
         String rawGuestToken = "guest-secret-" + UUID.randomUUID();
         var g = grievances.submit(new GrievanceService.SubmitCommand(

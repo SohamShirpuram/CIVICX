@@ -43,7 +43,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 class OtpIT {
     static final String password = UUID.randomUUID().toString();
-    @Container static PostgreSQLContainer pg = new PostgreSQLContainer("postgres:17-alpine").withPassword(password);
+    @Container static PostgreSQLContainer pg = new PostgreSQLContainer(org.testcontainers.utility.DockerImageName.parse("pgvector/pgvector:pg17").asCompatibleSubstituteFor("postgres")).withPassword(password);
     @Container static GenericContainer<?> redis = new GenericContainer<>("redis:7-alpine").withExposedPorts(6379)
             .withEnv("REDISCLI_AUTH", password)
             .withCommand("sh", "-ec", """
@@ -106,7 +106,7 @@ class OtpIT {
     @Test @Order(1)
     void migrationAuditAndLifecycle(CapturedOutput output) {
         flyway.validate();
-        assertEquals("17", flyway.info().current().getVersion().toString());
+        assertEquals("18", flyway.info().current().getVersion().toString());
         assertEquals(0, sql.queryForObject("""
             select count(*) from information_schema.columns
             where table_schema='foundation' and table_name='otp_audit_events'

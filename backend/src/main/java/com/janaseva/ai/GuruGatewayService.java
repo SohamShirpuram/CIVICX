@@ -39,20 +39,30 @@ public class GuruGatewayService {
     private final JdbcTemplate db;
     private final FeatureFlags flags;
     private final ResilienceExecutor breaker;
-    private final RestClient client;
+    private RestClient client;
     private final String baseUrl;
+    private final String modelId;
+    private final String apiToken;
 
     public GuruGatewayService(JdbcTemplate db, FeatureFlags flags, Clock clock,
-                              @Value("${jana.ai.base-url:}") String baseUrl,
+                              @Value("${jana.ai.base-url:${GURU_AI_BASE_URL:}}") String baseUrl,
+                              @Value("${jana.ai.model-id:${GURU_AI_MODEL_ID:guru-v3}}") String modelId,
+                              @Value("${jana.ai.api-token:${GURU_AI_API_TOKEN:}}") String apiToken,
                               @Value("${jana.ai.timeout-ms:3000}") int timeoutMs) {
         this.db = db;
         this.flags = flags;
         this.breaker = new ResilienceExecutor(3, 30_000, clock);
-        this.baseUrl = baseUrl == null ? "" : baseUrl.strip();
+        this.baseUrl = baseUrl == null ? "" : baseUrl.strip().replaceAll("/+$", "");
+        this.modelId = modelId == null ? "guru-v3" : modelId.strip();
+        this.apiToken = apiToken == null ? "" : apiToken.strip();
         var rf = new SimpleClientHttpRequestFactory();
         rf.setConnectTimeout(Duration.ofMillis(timeoutMs));
         rf.setReadTimeout(Duration.ofMillis(timeoutMs));
         this.client = RestClient.builder().requestFactory(rf).build();
+    }
+
+    public void setClientForTest(RestClient client) {
+        this.client = client;
     }
 
     @Transactional
@@ -95,12 +105,17 @@ public class GuruGatewayService {
         if (baseUrl.isEmpty()) {
             throw new IllegalStateException("Live AI base URL not configured");
         }
-        @SuppressWarnings("unchecked")
-        Map<String, Object> resp = client.post()
+        com.janaseva.auth.security.OutboundUrlValidator.validateHttpsPublic(baseUrl, null);
+        var reqSpec = client.post()
                 .uri(baseUrl + "/internal/v1/assess")
                 .contentType(MediaType.APPLICATION_JSON)
-                .header("X-Correlation-ID", corr.toString())
-                .body(Map.of("capability", capability.name(), "input", input))
+                .header("X-Correlation-ID", corr.toString());
+        if (!apiToken.isBlank()) {
+            reqSpec = reqSpec.header("Authorization", "Bearer " + apiToken);
+        }
+        @SuppressWarnings("unchecked")
+        Map<String, Object> resp = reqSpec
+                .body(Map.of("modelId", modelId, "capability", capability.name(), "input", input))
                 .retrieve()
                 .body(Map.class);
         if (resp == null || resp.get("modelVersion") == null || resp.get("confidence") == null) {
