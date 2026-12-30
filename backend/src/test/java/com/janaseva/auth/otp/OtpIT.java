@@ -106,7 +106,7 @@ class OtpIT {
     @Test @Order(1)
     void migrationAuditAndLifecycle(CapturedOutput output) {
         flyway.validate();
-        assertEquals("19", flyway.info().current().getVersion().toString());
+        assertEquals("20", flyway.info().current().getVersion().toString());
         assertEquals(0, sql.queryForObject("""
             select count(*) from information_schema.columns
             where table_schema='foundation' and table_name='otp_audit_events'

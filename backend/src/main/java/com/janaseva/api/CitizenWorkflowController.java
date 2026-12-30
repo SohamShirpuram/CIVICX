@@ -41,6 +41,7 @@ public class CitizenWorkflowController {
     private final TrackingService tracking;
     private final JdbcTemplate db;
     private final com.janaseva.common.FeatureFlags flags;
+    private final com.janaseva.queue.QueueService queues;
 
     public CitizenWorkflowController(
             Access access,
@@ -53,7 +54,8 @@ public class CitizenWorkflowController {
             HybridSearchService search,
             TrackingService tracking,
             JdbcTemplate db,
-            com.janaseva.common.FeatureFlags flags) {
+            com.janaseva.common.FeatureFlags flags,
+            com.janaseva.queue.QueueService queues) {
         this.access = access;
         this.drafts = drafts;
         this.grievances = grievances;
@@ -65,6 +67,7 @@ public class CitizenWorkflowController {
         this.tracking = tracking;
         this.db = db;
         this.flags = flags;
+        this.queues = queues;
     }
 
     public record DraftCreateReq(@NotNull UUID municipalityId, UUID wardId, UUID categoryId,
@@ -121,6 +124,7 @@ public class CitizenWorkflowController {
         UUID userId = access.currentUserId();
         drafts.confirm(draftId, userId, req.version());
         var summary = drafts.submitConfirmed(draftId, userId, "CITIZEN", idempotencyKey);
+        queues.enqueue(summary.id());
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.ok(summary));
     }
 
@@ -138,7 +142,9 @@ public class CitizenWorkflowController {
     @PatchMapping("/citizen/complaints/{grievanceId}")
     public ApiResponse<Map<String, String>> editSubmittedComplaint(
             @PathVariable UUID grievanceId, @Valid @RequestBody GrievanceEditReq req) {
-        drafts.editSubmittedGrievance(grievanceId, access.currentUserId(), req.title(), req.description());
+        UUID userId = access.currentUserId();
+        drafts.editSubmittedGrievance(grievanceId, userId, req.title(), req.description());
+        queues.requeueToBack(grievanceId, userId, "CITIZEN_EDITED");
         return ApiResponse.ok(Map.of("status", "UPDATED"));
     }
 

@@ -74,6 +74,7 @@ public class BusinessApiController {
                 ownerId, "CITIZEN", null, req.title(), req.description(), "MANUAL",
                 req.language() == null ? AppLanguage.EN : req.language(),
                 req.locationText(), null, null, "[]", req.severity(), null, null), idempotencyKey);
+        queues.enqueue(summary.id());
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.ok(summary));
     }
 

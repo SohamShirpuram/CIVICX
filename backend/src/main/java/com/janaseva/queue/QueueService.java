@@ -161,6 +161,33 @@ public class QueueService {
         return true;
     }
 
+    @Transactional
+    public QueueEntry requeueToBack(UUID grievanceId, UUID actorId, String reason) {
+        int updated = db.update("""
+            update foundation.complaint_queues
+            set queue_state = 'WAITING',
+                position_seq = nextval('foundation.complaint_queues_position_seq_seq'),
+                enqueued_at = now(),
+                activated_at = null,
+                released_at = null,
+                removal_reason = ?,
+                version = version + 1
+            where grievance_id = ? and queue_state in ('WAITING','ACTIVE_PROCESSING','REMOVED')
+            """, reason == null ? "REQUEUED" : reason.strip(), grievanceId);
+        if (updated > 0) {
+            db.update("update foundation.grievances set status = 'QUEUED', updated_at = now() where id = ?", grievanceId);
+            audit.record(actorId, "HUMAN", "QUEUE_REPOSITIONED", "GRIEVANCE", grievanceId,
+                    reason == null ? "REQUEUED" : reason.strip());
+            return db.query("""
+                select id, grievance_id, lane_key, queue_state, position_seq, is_critical
+                from foundation.complaint_queues where grievance_id = ?
+                """, (rs, n) -> new QueueEntry(
+                    rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), rs.getString(3),
+                    rs.getString(4), rs.getLong(5), rs.getBoolean(6)), grievanceId).getFirst();
+        }
+        return enqueue(grievanceId);
+    }
+
     public long positionForOwner(UUID grievanceId, UUID ownerId) {
         var rows = db.query("""
             select q.lane_key, q.position_seq, q.queue_state

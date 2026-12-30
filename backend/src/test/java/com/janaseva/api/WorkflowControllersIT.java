@@ -347,4 +347,123 @@ class WorkflowControllersIT {
         assertEquals(0L,
                 jdbc.queryForObject("select count(*) from foundation.user_contacts where user_id = ? and verified_at is not null", Long.class, pendingId));
     }
+
+    @Test
+    void referenceCatalogAndComplaintLifecycleWithQueueRepositioning() throws Exception {
+        // Public reference catalog endpoints return seeded NWMC master data
+        mvc.perform(get("/api/v1/reference/municipalities"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].code").value("NWMC"));
+
+        String muniId = "10000000-0000-4000-8000-000000000001";
+        String wardId = "30000000-0000-4000-8000-000000000001";
+        String catId = "40000000-0000-4000-8000-000000000001";
+
+        mvc.perform(get("/api/v1/reference/wards").param("municipalityId", muniId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(10));
+
+        mvc.perform(get("/api/v1/reference/departments").param("municipalityId", muniId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(10));
+
+        mvc.perform(get("/api/v1/reference/categories").param("municipalityId", muniId).param("guestOnly", "true"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].guestEligible").value(true));
+
+        var csrfRes = mvc.perform(get("/api/v1/auth/csrf")
+                .header("Origin", "https://nanded-muncipal-corp.netlify.app"))
+                .andExpect(status().isOk())
+                .andReturn();
+        var xsrfCookie = csrfRes.getResponse().getCookie("XSRF-TOKEN");
+        assertNotNull(xsrfCookie);
+
+        String email = "citizen.queue." + UUID.randomUUID().toString().substring(0, 8) + "@example.org";
+        mvc.perform(post("/api/v1/auth/citizen/register")
+                .cookie(xsrfCookie)
+                .header("X-CSRF-TOKEN", xsrfCookie.getValue())
+                .header("Origin", "https://nanded-muncipal-corp.netlify.app")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"email\":\"" + email + "\",\"password\":\"ValidCitizenPass!2026\"}"))
+                .andExpect(status().isCreated());
+
+        String loginJson = mvc.perform(post("/api/v1/auth/citizen/login")
+                .cookie(xsrfCookie)
+                .header("X-CSRF-TOKEN", xsrfCookie.getValue())
+                .header("Origin", "https://nanded-muncipal-corp.netlify.app")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"email\":\"" + email + "\",\"password\":\"ValidCitizenPass!2026\",\"rememberMe\":false}"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        String token = extractJson(loginJson, "accessToken");
+
+        // Submit complaint #1 via draft -> confirm
+        String d1 = mvc.perform(post("/api/v1/citizen/complaints/drafts")
+                .cookie(xsrfCookie)
+                .header("X-CSRF-TOKEN", xsrfCookie.getValue())
+                .header("Origin", "https://nanded-muncipal-corp.netlify.app")
+                .header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"municipalityId\":\"" + muniId + "\",\"wardId\":\"" + wardId + "\",\"categoryId\":\"" + catId
+                        + "\",\"title\":\"Pipe leak\",\"description\":\"Water leak near main road\",\"locationText\":\"Ward 1\",\"language\":\"EN\"}"))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        String draft1Id = extractJson(d1, "id");
+
+        String g1 = mvc.perform(post("/api/v1/citizen/complaints/drafts/" + draft1Id + "/confirm")
+                .cookie(xsrfCookie)
+                .header("X-CSRF-TOKEN", xsrfCookie.getValue())
+                .header("Origin", "https://nanded-muncipal-corp.netlify.app")
+                .header("Authorization", "Bearer " + token)
+                .header("Idempotency-Key", UUID.randomUUID().toString())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"version\":0}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.publicRef").isNotEmpty())
+                .andReturn().getResponse().getContentAsString();
+        String g1Id = extractJson(g1, "id");
+        String g1Ref = extractJson(g1, "publicRef");
+
+        mvc.perform(get("/api/v1/grievances/" + g1Id + "/queue-position")
+                .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data").value(1));
+
+        mvc.perform(get("/api/v1/tracking/citizen/" + g1Ref)
+                .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.publicRef").value(g1Ref));
+
+        // Submit complaint #2 in same ward/dept
+        mvc.perform(post("/api/v1/grievances")
+                .cookie(xsrfCookie)
+                .header("X-CSRF-TOKEN", xsrfCookie.getValue())
+                .header("Origin", "https://nanded-muncipal-corp.netlify.app")
+                .header("Authorization", "Bearer " + token)
+                .header("Idempotency-Key", UUID.randomUUID().toString())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"municipalityId\":\"" + muniId + "\",\"wardId\":\"" + wardId + "\",\"categoryId\":\"" + catId
+                        + "\",\"title\":\"Second leak\",\"description\":\"Another leak\",\"locationText\":\"Ward 1\"}"))
+                .andExpect(status().isCreated());
+
+        // Modify complaint #1 -> moves to back of queue (position 2) and records history
+        mvc.perform(patch("/api/v1/citizen/complaints/" + g1Id)
+                .cookie(xsrfCookie)
+                .header("X-CSRF-TOKEN", xsrfCookie.getValue())
+                .header("Origin", "https://nanded-muncipal-corp.netlify.app")
+                .header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"title\":\"Updated pipe leak\",\"description\":\"Updated description\"}"))
+                .andExpect(status().isOk());
+
+        mvc.perform(get("/api/v1/grievances/" + g1Id + "/queue-position")
+                .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data").value(2));
+
+        mvc.perform(get("/api/v1/citizen/complaints/" + g1Id + "/history")
+                .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.actions").isArray());
+    }
 }

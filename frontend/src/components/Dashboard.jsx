@@ -3,6 +3,8 @@ import {
   buildDepartmentOptions,
   buildSubCategoryOptions,
   fetchDepartmentCatalog,
+  fetchReferenceMunicipalities,
+  fetchReferenceWards,
   getCatalogDepartmentLabel,
   getCatalogSubCategoryLabel,
   getCatalogUiText,
@@ -154,6 +156,8 @@ export default function Dashboard({ initialPath }) {
     ...INITIAL_COMPLAINT_FORM_STATE
   }));
   const [departmentCatalog, setDepartmentCatalog] = useState([]);
+  const [referenceMunicipalities, setReferenceMunicipalities] = useState([]);
+  const [referenceWards, setReferenceWards] = useState([]);
   const [catalogStatus, setCatalogStatus] = useState('loading');
   const [catalogRetryCount, setCatalogRetryCount] = useState(0);
 
@@ -450,10 +454,19 @@ export default function Dashboard({ initialPath }) {
     const controller = new AbortController();
     setCatalogStatus('loading');
 
-    fetchDepartmentCatalog({ signal: controller.signal })
-      .then((catalog) => {
+    Promise.all([
+      fetchReferenceMunicipalities({ signal: controller.signal }).catch(() => []),
+      fetchDepartmentCatalog({ signal: controller.signal })
+    ])
+      .then(async ([munis, catalog]) => {
         if (controller.signal.aborted) return;
+        setReferenceMunicipalities(munis);
         setDepartmentCatalog(catalog);
+        const muniId = munis?.[0]?.id || catalog?.[0]?.municipalityId || null;
+        if (muniId) {
+          const wards = await fetchReferenceWards(muniId, { signal: controller.signal }).catch(() => []);
+          if (!controller.signal.aborted) setReferenceWards(wards);
+        }
         setCatalogStatus('ready');
       })
       .catch((error) => {
@@ -622,27 +635,42 @@ export default function Dashboard({ initialPath }) {
     setPolicySaveState({ status: 'idle', error: '', result: null });
     setIsSubmitting(true);
     try {
+      const selectedDept = departmentCatalog.find((d) => d.departmentCode === formData.category);
+      const selectedSub = selectedDept?.subCategories?.find((s) => s.subCategoryCode === formData.subCategory);
+      const municipalityId =
+        selectedDept?.municipalityId || referenceMunicipalities?.[0]?.id || null;
+      const wardId = referenceWards?.[0]?.id || null;
+      const categoryId = selectedSub?.categoryId || null;
+      const langEnum = languageToCode(language).toUpperCase();
+      const title =
+        selectedSub?.labels?.[languageToCode(language)] ||
+        selectedSub?.labels?.en ||
+        formData.subCategory ||
+        'Citizen Complaint';
+
       let draft;
       if (draftState?.draftId) {
         draft = await patchComplaintDraft(draftState.draftId, {
-          language: languageToCode(language),
-          departmentCode: formData.category,
-          subCategoryCode: formData.subCategory,
-          locationText: formData.location.trim(),
-          description: formData.description.trim()
+          version: draftState.version ?? 1,
+          wardId,
+          categoryId,
+          title,
+          description: formData.description.trim(),
+          locationText: formData.location.trim()
         });
       } else {
         draft = await createComplaintDraft({
-          sourceChannel: 'TEXT',
-          language: languageToCode(language),
-          rawText: formData.description.trim(),
-          fullName: formData.fullName.trim(),
-          mobile: formData.mobile.trim(),
-          departmentCode: formData.category,
-          subCategoryCode: formData.subCategory,
+          municipalityId,
+          wardId,
+          categoryId,
+          title,
+          description: formData.description.trim(),
           locationText: formData.location.trim(),
-          description: formData.description.trim()
+          language: langEnum
         });
+      }
+      if (draft && !draft.draftId && draft.id) {
+        draft = { ...draft, draftId: draft.id };
       }
 
       const pendingUploads = attachmentsRef.current.filter(
@@ -737,20 +765,16 @@ export default function Dashboard({ initialPath }) {
     setApiErrorMsg('');
     setIsSubmitting(true);
     try {
-      const result = await confirmDraft(
+      const rawResult = await confirmDraft(
         draftState.draftId,
         {
-          confirmed: true,
-          acknowledgeDuplicateWarning: acknowledgeDuplicate,
-          finalFields: {
-            departmentCode: formData.category,
-            subCategoryCode: formData.subCategory,
-            locationText: formData.location.trim(),
-            description: formData.description.trim()
-          }
+          version: draftState.version ?? 1
         },
         idempotencyKey
       );
+      const result = rawResult && !rawResult.referenceId && rawResult.publicRef
+        ? { ...rawResult, referenceId: rawResult.publicRef }
+        : rawResult;
       setSubmissionResult(result);
       if (result?.referenceId) {
         await savePolicyAnswersForComplaint(result.referenceId);

@@ -94,7 +94,7 @@ class IdentityIT {
 
     @Test void upgradeAndMetadata(@Autowired Flyway flyway) {
         flyway.validate();
-        assertEquals("19", flyway.info().current().getVersion().toString());
+        assertEquals("20", flyway.info().current().getVersion().toString());
         assertEquals(0, flyway.migrate().migrationsExecuted);
         assertEquals(65, count("information_schema.tables where table_schema='foundation' and table_name <> 'flyway_schema_history'"));
         assertEquals(65, count("information_schema.columns where table_schema='foundation' and column_name='id' and data_type='uuid'"));

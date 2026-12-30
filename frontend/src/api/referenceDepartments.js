@@ -77,12 +77,27 @@ export function getLocalizedLabel(labels, language = 'English', fallback = '') {
   return labels?.[code] || labels?.en || fallback;
 }
 
+export async function fetchReferenceMunicipalities({ signal } = {}) {
+  const payload = await request('/api/v1/reference/municipalities', { method: 'GET', signal });
+  return Array.isArray(payload) ? payload : [];
+}
+
+export async function fetchReferenceWards(municipalityId, { signal } = {}) {
+  const qs = municipalityId ? `?municipalityId=${encodeURIComponent(municipalityId)}` : '';
+  const payload = await request(`/api/v1/reference/wards${qs}`, { method: 'GET', signal });
+  return Array.isArray(payload) ? payload : [];
+}
+
 /**
  * Fetches canonical departments and sub-categories from GET /api/v1/reference/departments.
  * Never falls back to hardcoded data on failure.
  */
-export async function fetchDepartmentCatalog({ signal } = {}) {
-  const payload = await request(REFERENCE_DEPARTMENTS_ENDPOINT, {
+export async function fetchDepartmentCatalog({ municipalityId, guestOnly = false, signal } = {}) {
+  const params = new URLSearchParams();
+  if (municipalityId) params.set('municipalityId', municipalityId);
+  if (guestOnly) params.set('guestOnly', 'true');
+  const qs = params.toString() ? `?${params.toString()}` : '';
+  const payload = await request(`${REFERENCE_DEPARTMENTS_ENDPOINT}${qs}`, {
     method: 'GET',
     signal
   });
