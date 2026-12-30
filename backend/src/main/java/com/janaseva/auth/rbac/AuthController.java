@@ -63,6 +63,16 @@ public class AuthController {
     public record MachineTokenReq(@NotBlank String clientId, @NotBlank String clientSecret) {}
     public record TokenResp(UUID sessionId, String accessToken, long expiresInSeconds) {}
 
+    @GetMapping("/csrf")
+    public ResponseEntity<ApiResponse<Map<String, String>>> csrf(
+            org.springframework.security.web.csrf.CsrfToken token) {
+        return ResponseEntity.ok()
+                .header(org.springframework.http.HttpHeaders.CACHE_CONTROL, "no-store")
+                .body(ApiResponse.ok(Map.of(
+                        "headerName", token.getHeaderName(),
+                        "token", token.getToken())));
+    }
+
     @PostMapping("/citizen/register")
     public ResponseEntity<ApiResponse<AuthService.RegistrationResult>> register(
             @Valid @RequestBody RegisterReq req, HttpServletRequest http) {

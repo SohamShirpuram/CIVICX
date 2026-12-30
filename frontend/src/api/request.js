@@ -10,7 +10,7 @@ export class ApiError extends Error {
       requestId = null,
     } = {},
   ) {
-    super(detail || kind)
+    super(detail || defaultMessageForStatus(kind, status))
     this.name = 'ApiError'
     this.kind = kind
     this.status = status
@@ -21,8 +21,33 @@ export class ApiError extends Error {
   }
 }
 
+function defaultMessageForStatus(kind, status) {
+  if (kind !== 'http') return kind
+  switch (status) {
+    case 400:
+      return 'Invalid request. Please check your input and try again.'
+    case 401:
+      return 'Authentication required. Please sign in again.'
+    case 403:
+      return 'Request blocked by security policy (CSRF/origin check or insufficient permissions). Please refresh and try again.'
+    case 404:
+      return 'Requested resource was not found.'
+    case 409:
+      return 'This action conflicts with the current record state.'
+    case 429:
+      return 'Too many requests. Please wait a moment and try again.'
+    default:
+      return status >= 500
+        ? 'Service temporarily unavailable. Please try again shortly.'
+        : `Request failed (HTTP ${status}).`
+  }
+}
+
+const CSRF_ENDPOINT = '/api/v1/auth/csrf'
+const CSRF_HEADER_NAME = 'X-CSRF-TOKEN'
 const REQUEST_ID_HEADER_NAME = 'X-Request-Id'
 const DEFAULT_TIMEOUT_MS = 30000
+const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
 const SUPPORTED_RESPONSE_TYPES = new Set(['json', 'blob'])
 const JSON_CONTENT_TYPE_RE = /^application\/(?:[\w.-]+\+)?json(?:;|$)/i
 
@@ -32,6 +57,9 @@ const RAW_BASE_URL = (import.meta?.env?.VITE_API_BASE_URL || '').trim().replace(
 let accessToken = null
 let sessionId = null
 let refreshPromise = null
+let csrfToken = null
+let csrfGeneration = 0
+let csrfBootstrapPromise = null
 
 export function setAuthSession({ accessToken: token, sessionId: sid }) {
   accessToken = typeof token === 'string' && token.length > 0 ? token : null
@@ -42,6 +70,7 @@ export function clearAuthSession() {
   accessToken = null
   sessionId = null
   refreshPromise = null
+  clearCsrfToken()
 }
 
 export function hasAuthSession() {
@@ -53,7 +82,9 @@ export function getSessionId() {
 }
 
 export function clearCsrfToken() {
-  // Preserved as no-op export for caller compatibility; auth uses in-memory RS256 Bearer + HttpOnly refresh cookie.
+  csrfGeneration += 1
+  csrfToken = null
+  csrfBootstrapPromise = null
 }
 
 function resolveUrl(path) {
@@ -117,16 +148,64 @@ async function parseErrorResponse(response) {
   })
 }
 
+async function fetchCsrfToken(requestGeneration) {
+  let response
+  try {
+    response = await fetch(resolveUrl(CSRF_ENDPOINT), {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+      mode: RAW_BASE_URL ? 'cors' : 'same-origin',
+      credentials: RAW_BASE_URL ? 'include' : 'same-origin',
+      redirect: 'error',
+    })
+  } catch {
+    throw new ApiError('network')
+  }
+  if (!response.ok) throw await parseErrorResponse(response)
+  const payload = await response.json()
+  const data = payload && typeof payload === 'object' && 'data' in payload ? payload.data : payload
+  if (!data || typeof data.token !== 'string' || data.token.trim().length === 0) {
+    throw new ApiError('format', response.status)
+  }
+  if (requestGeneration === csrfGeneration) {
+    csrfToken = data.token
+  }
+  return data.token
+}
+
+async function ensureCsrfToken(signal) {
+  if (signal?.aborted) throw new ApiError('cancelled')
+  if (csrfToken) return csrfToken
+  if (!csrfBootstrapPromise) {
+    const requestGeneration = csrfGeneration
+    const pending = fetchCsrfToken(requestGeneration).finally(() => {
+      if (csrfBootstrapPromise === pending) csrfBootstrapPromise = null
+    })
+    csrfBootstrapPromise = pending
+  }
+  const activePromise = csrfBootstrapPromise
+  if (!signal) return activePromise
+  return new Promise((resolve, reject) => {
+    const onAbort = () => reject(new ApiError('cancelled'))
+    signal.addEventListener('abort', onAbort, { once: true })
+    activePromise.then(resolve, reject).finally(() => {
+      signal.removeEventListener('abort', onAbort)
+    })
+  })
+}
+
 async function refreshAccessToken() {
   if (!sessionId) return false
   if (refreshPromise) return refreshPromise
   refreshPromise = (async () => {
     try {
+      const token = await ensureCsrfToken()
       const res = await fetch(resolveUrl('/api/v1/auth/refresh'), {
         method: 'POST',
         headers: {
           Accept: 'application/json',
           'X-Session-ID': sessionId,
+          [CSRF_HEADER_NAME]: token,
           [REQUEST_ID_HEADER_NAME]: generateRequestId(),
         },
         credentials: RAW_BASE_URL ? 'include' : 'same-origin',
@@ -201,6 +280,7 @@ export async function request(
     for (const [key, value] of Object.entries(extraHeaders)) {
       if (value === undefined || value === null) continue
       const lower = key.toLowerCase()
+      if (lower === 'x-csrf-token' || lower === 'x-xsrf-token') continue
       if (resolved.isFormData && lower === 'content-type') continue
       headers[key] = String(value)
     }
@@ -231,6 +311,9 @@ export async function request(
 
   try {
     if (signal?.aborted) throw new ApiError('cancelled')
+    if (MUTATING_METHODS.has(upperMethod)) {
+      headers[CSRF_HEADER_NAME] = await ensureCsrfToken(fetchSignal)
+    }
     const response = await fetch(url, {
       method: upperMethod,
       headers,
@@ -259,6 +342,9 @@ export async function request(
     }
 
     if (!response.ok) {
+      if (response.status === 401 || response.status === 403) {
+        clearCsrfToken()
+      }
       throw await parseErrorResponse(response)
     }
     if (response.status === 204 || upperMethod === 'HEAD') return null

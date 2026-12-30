@@ -17,10 +17,16 @@ import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
+import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@SpringBootTest
+@SpringBootTest(properties = {
+        "JANA_ORIGINS=https://nanded-muncipal-corp.netlify.app",
+        "jana.features.business-api-enabled=true",
+        "jana.otp.mock-enabled=true",
+        "JANA_OTP_HMAC_SECRET=test-only-hmac-secret-at-least-32-chars"
+})
 @AutoConfigureMockMvc
 @Testcontainers
 @ActiveProfiles("test")
@@ -66,9 +72,64 @@ class WorkflowControllersIT {
 
     @Test
     void guestTrackingRejectsInvalidToken() throws Exception {
+        var csrfRes = mvc.perform(get("/api/v1/auth/csrf")).andExpect(status().isOk()).andReturn();
+        var xsrfCookie = csrfRes.getResponse().getCookie("XSRF-TOKEN");
+        assertNotNull(xsrfCookie);
         mvc.perform(post("/api/v1/guest/grievances/track")
+                .cookie(xsrfCookie)
+                .header("X-CSRF-TOKEN", xsrfCookie.getValue())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"publicRef\":\"JS-9999\",\"guestToken\":\"invalid-token\"}"))
                 .andExpect(status().is4xxClientError());
+    }
+
+    @Test
+    void citizenRegistrationRequiresCsrfAndValidOrigin() throws Exception {
+        String body = "{\"email\":\"citizen.reg.test@example.org\",\"password\":\"Str0ngP@ssw0rd!2026\"}";
+
+        // 1. Missing CSRF token returns 403 {"status":403}
+        mvc.perform(post("/api/v1/auth/citizen/register")
+                .header("Origin", "https://nanded-muncipal-corp.netlify.app")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body))
+                .andExpect(status().isForbidden())
+                .andExpect(content().json("{\"status\":403}"));
+
+        // 2. Malicious origin rejected with 403
+        var csrfRes = mvc.perform(get("/api/v1/auth/csrf"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andReturn();
+        var xsrfCookie = csrfRes.getResponse().getCookie("XSRF-TOKEN");
+        assertNotNull(xsrfCookie);
+
+        mvc.perform(post("/api/v1/auth/citizen/register")
+                .cookie(xsrfCookie)
+                .header("X-CSRF-TOKEN", xsrfCookie.getValue())
+                .header("Origin", "https://evil.example")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body))
+                .andExpect(status().isForbidden());
+
+        // 3. Invalid CSRF token rejected with 403
+        mvc.perform(post("/api/v1/auth/citizen/register")
+                .cookie(xsrfCookie)
+                .header("X-CSRF-TOKEN", "invalid-csrf-token")
+                .header("Origin", "https://nanded-muncipal-corp.netlify.app")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body))
+                .andExpect(status().isForbidden());
+
+        // 4. Valid CSRF + allowed Netlify Origin succeeds (201 Created)
+        mvc.perform(post("/api/v1/auth/citizen/register")
+                .cookie(xsrfCookie)
+                .header("X-CSRF-TOKEN", xsrfCookie.getValue())
+                .header("Origin", "https://nanded-muncipal-corp.netlify.app")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.userId").isNotEmpty())
+                .andExpect(jsonPath("$.data.otpChallengeId").isNotEmpty());
     }
 }

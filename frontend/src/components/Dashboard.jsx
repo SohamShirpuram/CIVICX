@@ -428,6 +428,11 @@ export default function Dashboard({ initialPath }) {
   );
 
   useEffect(() => {
+    if (!authSession?.authenticated) {
+      setDepartmentCatalog([]);
+      setCatalogStatus('idle');
+      return;
+    }
     const controller = new AbortController();
     setCatalogStatus('loading');
 
@@ -446,13 +451,17 @@ export default function Dashboard({ initialPath }) {
     return () => {
       controller.abort();
     };
-  }, [catalogRetryCount]);
+  }, [authSession?.authenticated, catalogRetryCount]);
 
   const handleRetryDepartmentCatalog = useCallback(() => {
     setCatalogRetryCount((prev) => prev + 1);
   }, []);
 
   useEffect(() => {
+    if (!authSession?.authenticated) {
+      setPolicyState({ status: 'idle', data: null, error: '' });
+      return;
+    }
     const controller = new AbortController();
     setPolicyState((prev) => ({ status: 'loading', data: prev.data, error: '' }));
 
@@ -477,7 +486,7 @@ export default function Dashboard({ initialPath }) {
     return () => {
       controller.abort();
     };
-  }, [policyRetryCount]);
+  }, [authSession?.authenticated, policyRetryCount]);
 
   const handleRetryActivePolicy = useCallback(() => {
     setPolicyRetryCount((prev) => prev + 1);

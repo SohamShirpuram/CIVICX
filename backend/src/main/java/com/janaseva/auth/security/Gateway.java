@@ -2,14 +2,18 @@ package com.janaseva.auth.security;
 
 import java.io.IOException;
 import java.net.URI;
+import java.util.Arrays;
 import java.util.List;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.Environment;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
+import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
@@ -18,7 +22,10 @@ public class Gateway {
     @Bean
     SecurityFilterChain security(HttpSecurity http, com.janaseva.auth.rbac.Access access,
             com.janaseva.auth.rbac.SessionSecurity sessions,
+            Environment env,
             @Value("${JANA_ORIGINS:}") List<String> origins) throws Exception {
+        var profiles = Arrays.asList(env.getActiveProfiles());
+        boolean isProd = !profiles.contains("test") && !profiles.contains("dev");
         var cors = new CorsConfiguration();
         for (String origin : origins) {
             var uri = URI.create(origin);
@@ -28,12 +35,18 @@ public class Gateway {
             cors.addAllowedOrigin(origin);
         }
         cors.setAllowCredentials(true);
-        cors.setAllowedHeaders(List.of("Content-Type", "Authorization", "X-CSRF-TOKEN", "X-Correlation-ID"));
+        cors.setAllowedHeaders(List.of("Content-Type", "Authorization", "X-CSRF-TOKEN", "X-Session-ID", "X-Correlation-ID"));
         cors.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         var source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/**", cors);
+        var csrfRepo = CookieCsrfTokenRepository.withHttpOnlyFalse();
+        csrfRepo.setHeaderName("X-CSRF-TOKEN");
+        csrfRepo.setCookieCustomizer(c -> c.sameSite("Strict").secure(isProd).path("/"));
         return http.addFilterBefore(sessions.filter(),org.springframework.security.web.authentication.AnonymousAuthenticationFilter.class)
                 .securityContext(c -> c.securityContextRepository(new org.springframework.security.web.context.RequestAttributeSecurityContextRepository()))
+                .csrf(c -> c
+                        .csrfTokenRepository(csrfRepo)
+                        .csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler()))
                 .cors(c -> c.configurationSource(source))
                 .headers(h -> h
                         .contentSecurityPolicy(c -> c.policyDirectives("default-src 'none'; frame-ancestors 'none'"))
@@ -67,6 +80,7 @@ public class Gateway {
                             "/api/v1/auth/refresh",
                             "/api/v1/auth/machine/token").permitAll()
                     .requestMatchers(HttpMethod.GET,
+                            "/api/v1/auth/csrf",
                             "/api/v1/auth/oauth/google/url",
                             "/api/v1/auth/oauth/google/callback").permitAll()
                     .requestMatchers("/api/v1/**").authenticated()
