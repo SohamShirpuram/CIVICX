@@ -1,4 +1,5 @@
-# Netlify Deployment Preparation — JANA SEVA 3.0 Frontend
+# Netlify Deployment Configuration — JANA SEVA 3.0 Frontend
+# Production / Deploy Branch: feature/authentication-layer
 # Same-origin proxy forwards /api/v1/* to the Render backend so HttpOnly + SameSite=Strict
 # refresh cookies, Authorization: Bearer headers, and CSRF headers work securely.
 
@@ -6,6 +7,14 @@
   base = "frontend"
   command = "npm run build"
   publish = "dist"
+
+[context.production.environment]
+  VITE_API_BASE_URL = ""
+  VITE_DEV_MOCK_MODE = "false"
+
+[context."feature/authentication-layer".environment]
+  VITE_API_BASE_URL = ""
+  VITE_DEV_MOCK_MODE = "false"
 
 [[redirects]]
   from = "/api/v1/*"
