@@ -4,6 +4,9 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.stereotype.Service;
 
 /**
@@ -13,6 +16,7 @@ import org.springframework.stereotype.Service;
  */
 @Service
 public class OtpService {
+    private static final Logger log = LoggerFactory.getLogger(OtpService.class);
     private final OtpPolicy policy;
     private final OtpCrypto crypto;
     private final RedisOtpStore store;
@@ -74,6 +78,7 @@ public class OtpService {
 
         audit.record(challengeId, request.userId(), request.transactionId(), request.channel(),
                 request.purpose(), masked, "REQUESTED", OtpDomain.DeliveryStatus.PENDING, null, null);
+        logOtpEvent("OTP_CHALLENGE_CREATED", "PENDING", request.channel(), request.purpose(), false);
 
         OtpDeliveryAdapter adapter = adapters.stream()
                 .filter(a -> a.supports(request.channel()))
@@ -89,9 +94,29 @@ public class OtpService {
         audit.record(challengeId, request.userId(), request.transactionId(), request.channel(),
                 request.purpose(), masked, sent ? "DELIVERED" : "DELIVERY_FAILED",
                 result.status(), result.sanitizedError(), result.providerMessageId());
+        logOtpEvent("OTP_DELIVERY_OUTCOME", result.status().name(), request.channel(), request.purpose(), !sent);
 
         return new OtpDomain.OtpChallengeSummary(
                 challengeId, request.channel(), request.purpose(), masked, expiresAt, result.status());
+    }
+
+    private static void logOtpEvent(String event, String outcome, OtpChannel channel, OtpPurpose purpose, boolean warn) {
+        MDC.put("event", event);
+        MDC.put("outcome", outcome);
+        MDC.put("channel", channel.name());
+        MDC.put("purpose", purpose.name());
+        try {
+            if (warn) {
+                log.warn(event);
+            } else {
+                log.info(event);
+            }
+        } finally {
+            MDC.remove("event");
+            MDC.remove("outcome");
+            MDC.remove("channel");
+            MDC.remove("purpose");
+        }
     }
 
     public OtpDomain.OtpVerificationResult verifyOtp(OtpDomain.OtpVerifyRequest request) {

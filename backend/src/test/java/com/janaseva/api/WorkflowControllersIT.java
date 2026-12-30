@@ -189,6 +189,17 @@ class WorkflowControllersIT {
 
         String userId = extractJson(regJson, "userId");
         String regChallengeId = extractJson(regJson, "otpChallengeId");
+
+        // Enumeration-safe resend for unknown user returns 200 without challengeId
+        mvc.perform(post("/api/v1/auth/citizen/verify-email/resend")
+                .cookie(xsrfCookie)
+                .header("X-CSRF-TOKEN", xsrfCookie.getValue())
+                .header("Origin", "https://nanded-muncipal-corp.netlify.app")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"userId\":\"" + UUID.randomUUID() + "\",\"email\":\"unknown.citizen@example.org\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.challengeId").doesNotExist());
+
         String regOtp = mockOtp.sent().getLast().otp();
 
         mvc.perform(post("/api/v1/auth/citizen/verify-email")

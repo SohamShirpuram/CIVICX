@@ -1,6 +1,7 @@
 package com.janaseva.auth.rbac;
 
 import com.janaseva.auth.identity.Identifiers;
+import com.janaseva.auth.otp.GmailApiClient;
 import com.janaseva.auth.otp.OtpChannel;
 import com.janaseva.auth.otp.OtpDomain;
 import com.janaseva.auth.otp.OtpLanguage;
@@ -48,6 +49,8 @@ public class AuthService {
     private final String backendBaseUrl;
     private final org.springframework.web.client.RestClient oauthClient;
     private final SecureRandom random = new SecureRandom();
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private GmailApiClient gmailClient;
 
     public AuthService(
             JdbcTemplate db, PasswordService passwords, HumanSessions sessions, OtpService otpService,
@@ -102,7 +105,33 @@ public class AuthService {
 
         var summary = otpService.requestOtp(new OtpDomain.OtpRequest(
                 userId, userId, email, OtpChannel.EMAIL, OtpPurpose.REGISTRATION, OtpLanguage.EN, remoteIp, forwardedFor));
+        if (summary.deliveryStatus() != OtpDomain.DeliveryStatus.SENT) {
+            throw new BusinessException(HttpStatus.SERVICE_UNAVAILABLE, "EMAIL_DELIVERY_FAILED",
+                    "Unable to send verification email right now. Please try again shortly.");
+        }
         return new RegistrationResult(userId, summary.challengeId(), summary.maskedDestination());
+    }
+
+    public OtpDomain.OtpChallengeSummary resendCitizenVerificationEmail(
+            UUID userId, String rawEmail, OtpLanguage language, String remoteIp, String forwardedFor) {
+        String email = Identifiers.email(rawEmail);
+        var rows = db.queryForList("""
+            select u.id from foundation.users u
+            join foundation.user_contacts uc on uc.user_id = u.id
+            where u.id = ? and u.status = 'PENDING_ACTIVATION'
+              and uc.kind = 'EMAIL' and uc.identifier = ? and uc.verified_at is null
+            """, UUID.class, userId, email);
+        if (rows.isEmpty()) {
+            return null;
+        }
+        var summary = otpService.requestOtp(new OtpDomain.OtpRequest(
+                userId, userId, email, OtpChannel.EMAIL, OtpPurpose.REGISTRATION,
+                language == null ? OtpLanguage.EN : language, remoteIp, forwardedFor));
+        if (summary.deliveryStatus() != OtpDomain.DeliveryStatus.SENT) {
+            throw new BusinessException(HttpStatus.SERVICE_UNAVAILABLE, "EMAIL_DELIVERY_FAILED",
+                    "Unable to send verification email right now. Please try again shortly.");
+        }
+        return summary;
     }
 
     @Transactional
@@ -180,7 +209,16 @@ public class AuthService {
             where uc.kind = 'EMAIL' and uc.identifier = ? and uc.verified_at is not null and u.status = 'ACTIVE'
             """, UUID.class, email);
         if (rows.isEmpty()) return null;
-        return passwords.createResetToken(rows.getFirst());
+        String rawToken = passwords.createResetToken(rows.getFirst());
+        if (gmailClient != null && gmailClient.isConfigured()) {
+            gmailClient.sendEmail(
+                    UUID.randomUUID(),
+                    email,
+                    "Jana Seva password recovery",
+                    "Use this password recovery token within 15 minutes to reset your Jana Seva password:\n\n"
+                            + rawToken + "\n\nIf you did not request this, you can ignore this email.");
+        }
+        return rawToken;
     }
 
     @Transactional

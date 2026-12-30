@@ -8,6 +8,7 @@ import {
   loginCitizenWithOtp,
   requestCitizenEmailOtp,
   requestPasswordForgot,
+  resendCitizenVerificationEmail,
   resetPassword,
   signupCitizen,
   verifyCitizenEmail
@@ -227,6 +228,29 @@ export default function LoginPage({
       setStatusMsg('Email verified. You can now sign in with your email and password.');
     } catch (err) {
       setErrorMsg(getApiErrorMessage(err, 'Invalid or expired verification code.'));
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleResendRegistrationEmail = async () => {
+    if (!pendingReg) return;
+    setErrorMsg('');
+    setStatusMsg('');
+    setIsLoading(true);
+    try {
+      const res = await resendCitizenVerificationEmail({
+        userId: pendingReg.userId,
+        email: pendingReg.email,
+        language
+      });
+      if (res?.challengeId) {
+        setPendingReg((prev) => (prev ? { ...prev, challengeId: res.challengeId } : prev));
+      }
+      setCooldownSec(60);
+      setStatusMsg(`Verification code resent to ${res?.maskedDestination || pendingReg.maskedEmail}.`);
+    } catch (err) {
+      setErrorMsg(getApiErrorMessage(err, 'Could not resend verification code.'));
     } finally {
       setIsLoading(false);
     }
@@ -558,6 +582,14 @@ export default function LoginPage({
               <div className="auth-actions-row">
                 <button type="submit" className="primary-btn" disabled={isLoading}>
                   {isLoading ? 'Verifying...' : 'Verify Email & Activate'}
+                </button>
+                <button
+                  type="button"
+                  className="auth-secondary-btn"
+                  disabled={isLoading || cooldownSec > 0}
+                  onClick={handleResendRegistrationEmail}
+                >
+                  {cooldownSec > 0 ? `Resend OTP (${cooldownSec}s)` : 'Resend OTP'}
                 </button>
               </div>
             </form>

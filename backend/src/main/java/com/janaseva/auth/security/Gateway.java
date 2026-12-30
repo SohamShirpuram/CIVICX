@@ -68,6 +68,7 @@ public class Gateway {
                             "/api/v1/guest/grievances/track",
                             "/api/v1/auth/citizen/register",
                             "/api/v1/auth/citizen/verify-email",
+                            "/api/v1/auth/citizen/verify-email/resend",
                             "/api/v1/auth/citizen/login",
                             "/api/v1/auth/citizen/otp/request",
                             "/api/v1/auth/citizen/otp/login",

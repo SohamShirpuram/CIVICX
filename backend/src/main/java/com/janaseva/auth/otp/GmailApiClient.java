@@ -5,6 +5,9 @@ import java.time.Duration;
 import java.util.Base64;
 import java.util.Map;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
@@ -20,6 +23,7 @@ import org.springframework.web.client.RestClient;
  */
 @Component
 public class GmailApiClient {
+    private static final Logger log = LoggerFactory.getLogger(GmailApiClient.class);
     private static final String TOKEN_URL = "https://oauth2.googleapis.com/token";
     private static final String SEND_URL = "https://gmail.googleapis.com/gmail/v1/users/me/messages/send";
 
@@ -50,6 +54,7 @@ public class GmailApiClient {
 
     public OtpDomain.OtpDeliveryResult sendEmail(UUID requestId, String to, String subject, String body) {
         if (!isConfigured()) {
+            logEvent("GMAIL_API_SEND", "UNCONFIGURED", "MISSING_ENV", false);
             return new OtpDomain.OtpDeliveryResult(requestId, null,
                     OtpDomain.DeliveryStatus.FAILED, "Gmail API not configured");
         }
@@ -79,21 +84,33 @@ public class GmailApiClient {
                     String msgId = resp != null && resp.get("id") != null
                             ? resp.get("id").toString()
                             : "gmail-" + requestId;
+                    logEvent("GMAIL_API_SEND", "ACCEPTED", "200", false);
                     return new OtpDomain.OtpDeliveryResult(requestId, msgId, OtpDomain.DeliveryStatus.SENT, null);
                 } catch (HttpServerErrorException ex) {
+                    String status = Integer.toString(ex.getStatusCode().value());
                     if (attempt == 1) {
+                        logEvent("GMAIL_API_SEND", "RETRYABLE_FAILURE", status, true);
                         return new OtpDomain.OtpDeliveryResult(requestId, null,
                                 OtpDomain.DeliveryStatus.RETRYABLE_FAILURE, "Gmail server error: " + ex.getStatusCode().value());
                     }
+                    logEvent("GMAIL_API_SEND", "RETRYING", status, true);
                 }
             }
+            logEvent("GMAIL_API_SEND", "FAILED", "UNKNOWN", true);
             return new OtpDomain.OtpDeliveryResult(requestId, null, OtpDomain.DeliveryStatus.FAILED, "Gmail send failed");
         } catch (HttpClientErrorException ex) {
+            String status = Integer.toString(ex.getStatusCode().value());
+            logEvent("GMAIL_API_SEND", "REJECTED", status, true);
             return new OtpDomain.OtpDeliveryResult(requestId, null,
                     OtpDomain.DeliveryStatus.REJECTED, "Gmail client/auth error: " + ex.getStatusCode().value());
         } catch (ResourceAccessException ex) {
+            logEvent("GMAIL_API_SEND", "TIMEOUT_OR_NETWORK", "IO_ERROR", true);
             return new OtpDomain.OtpDeliveryResult(requestId, null,
                     OtpDomain.DeliveryStatus.RETRYABLE_FAILURE, "Gmail API timeout or network error");
+        } catch (IllegalStateException ex) {
+            logEvent("GMAIL_API_SEND", "FAILED", "INVALID_TOKEN_RESPONSE", true);
+            return new OtpDomain.OtpDeliveryResult(requestId, null,
+                    OtpDomain.DeliveryStatus.FAILED, "Gmail OAuth token error");
         }
     }
 
@@ -103,17 +120,49 @@ public class GmailApiClient {
         form.add("client_secret", clientSecret);
         form.add("refresh_token", refreshToken);
         form.add("grant_type", "refresh_token");
-        @SuppressWarnings("unchecked")
-        Map<String, Object> tokenResp = client.post()
-                .uri(TOKEN_URL)
-                .contentType(MediaType.APPLICATION_FORM_URLENCODED)
-                .body(form)
-                .retrieve()
-                .body(Map.class);
-        if (tokenResp == null || tokenResp.get("access_token") == null) {
-            throw new IllegalStateException("Gmail OAuth token response missing access_token");
+        try {
+            @SuppressWarnings("unchecked")
+            Map<String, Object> tokenResp = client.post()
+                    .uri(TOKEN_URL)
+                    .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                    .body(form)
+                    .retrieve()
+                    .body(Map.class);
+            if (tokenResp == null || tokenResp.get("access_token") == null) {
+                logEvent("GMAIL_OAUTH_TOKEN_REFRESH", "FAILED", "MISSING_ACCESS_TOKEN", true);
+                throw new IllegalStateException("Gmail OAuth token response missing access_token");
+            }
+            logEvent("GMAIL_OAUTH_TOKEN_REFRESH", "SUCCESS", "200", false);
+            return tokenResp.get("access_token").toString();
+        } catch (HttpClientErrorException ex) {
+            logEvent("GMAIL_OAUTH_TOKEN_REFRESH", "REJECTED", Integer.toString(ex.getStatusCode().value()), true);
+            throw ex;
+        } catch (HttpServerErrorException ex) {
+            logEvent("GMAIL_OAUTH_TOKEN_REFRESH", "SERVER_ERROR", Integer.toString(ex.getStatusCode().value()), true);
+            throw ex;
+        } catch (ResourceAccessException ex) {
+            logEvent("GMAIL_OAUTH_TOKEN_REFRESH", "TIMEOUT_OR_NETWORK", "IO_ERROR", true);
+            throw ex;
         }
-        return tokenResp.get("access_token").toString();
+    }
+
+    private static void logEvent(String event, String outcome, String providerStatus, boolean warn) {
+        MDC.put("event", event);
+        MDC.put("outcome", outcome);
+        MDC.put("providerStatus", providerStatus);
+        MDC.put("channel", "EMAIL");
+        try {
+            if (warn) {
+                log.warn(event);
+            } else {
+                log.info(event);
+            }
+        } finally {
+            MDC.remove("event");
+            MDC.remove("outcome");
+            MDC.remove("providerStatus");
+            MDC.remove("channel");
+        }
     }
 
     RestClient restClient() { return client; }

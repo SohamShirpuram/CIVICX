@@ -48,6 +48,7 @@ public class AuthController {
 
     public record RegisterReq(@NotBlank String email, @NotBlank String password) {}
     public record VerifyEmailReq(@NotNull UUID userId, @NotBlank String email, @NotNull UUID challengeId, @NotBlank String otp) {}
+    public record ResendVerifyReq(@NotNull UUID userId, @NotBlank String email, OtpLanguage language) {}
     public record LoginReq(@NotBlank String email, @NotBlank String password, boolean rememberMe, String device) {}
     public record OtpReq(@NotBlank String email, OtpLanguage language) {}
     public record OtpLoginReq(@NotBlank String email, @NotNull UUID challengeId, @NotNull UUID transactionId, @NotBlank String otp, boolean rememberMe, String device) {}
@@ -99,6 +100,24 @@ public class AuthController {
         return ApiResponse.ok(Map.of("status", "ACTIVE"));
     }
 
+    @PostMapping("/citizen/verify-email/resend")
+    public ApiResponse<Map<String, Object>> resendVerifyEmail(
+            @Valid @RequestBody ResendVerifyReq req, HttpServletRequest http) {
+        if (!flags.isAuthEmailOtpEnabled()) {
+            throw new BusinessException(HttpStatus.FORBIDDEN, "EMAIL_OTP_DISABLED", "Email OTP is disabled");
+        }
+        var summary = authService.resendCitizenVerificationEmail(
+                req.userId(), req.email(), req.language(), http.getRemoteAddr(), http.getHeader("X-Forwarded-For"));
+        if (summary == null) {
+            return ApiResponse.ok(Map.of("message", "If an unverified registration exists, a verification code has been sent."));
+        }
+        return ApiResponse.ok(Map.of(
+                "challengeId", summary.challengeId(),
+                "maskedDestination", summary.maskedDestination(),
+                "expiresAt", summary.expiresAt(),
+                "message", "Verification code sent."));
+    }
+
     @PostMapping("/citizen/login")
     public ResponseEntity<ApiResponse<TokenResp>> loginCitizen(@Valid @RequestBody LoginReq req) {
         var pair = authService.loginCitizenPassword(req.email(), req.password(), req.rememberMe(), req.device());
@@ -116,6 +135,10 @@ public class AuthController {
         var summary = otpService.requestOtp(new OtpDomain.OtpRequest(
                 null, txId, req.email(), OtpChannel.EMAIL, OtpPurpose.PASSWORDLESS_LOGIN,
                 req.language(), http.getRemoteAddr(), http.getHeader("X-Forwarded-For")));
+        if (summary.deliveryStatus() != OtpDomain.DeliveryStatus.SENT) {
+            throw new BusinessException(HttpStatus.SERVICE_UNAVAILABLE, "EMAIL_DELIVERY_FAILED",
+                    "Unable to send verification email right now. Please try again shortly.");
+        }
         return ApiResponse.ok(new OtpRequestResp(
                 summary.challengeId(), txId, summary.channel(), summary.purpose(),
                 summary.maskedDestination(), summary.expiresAt(), summary.deliveryStatus()));

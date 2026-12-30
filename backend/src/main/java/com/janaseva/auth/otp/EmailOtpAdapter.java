@@ -3,6 +3,9 @@ package com.janaseva.auth.otp;
 import com.janaseva.auth.identity.Identifiers;
 import jakarta.mail.internet.MimeMessage;
 import java.nio.charset.StandardCharsets;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -14,6 +17,7 @@ import org.springframework.stereotype.Component;
 @Component
 @ConditionalOnProperty(name = "jana.otp.mock-enabled", havingValue = "false", matchIfMissing = true)
 public class EmailOtpAdapter implements OtpDeliveryAdapter {
+    private static final Logger log = LoggerFactory.getLogger(EmailOtpAdapter.class);
     private final JavaMailSender mailSender;
     private final GmailApiClient gmailClient;
     private final String senderAddress;
@@ -59,12 +63,15 @@ public class EmailOtpAdapter implements OtpDeliveryAdapter {
         String body = OtpTemplates.emailBody(request.purpose(), request.language(),
                 request.otp(), request.ttlMinutes());
         if (gmailClient != null && gmailClient.isConfigured()) {
+            logAttempt("EMAIL_DELIVERY_ATTEMPT", "GMAIL_API", request.purpose(), false);
             return gmailClient.sendEmail(request.requestId(), to, subject, body);
         }
         if (mailSender == null) {
+            logAttempt("EMAIL_TRANSPORT_UNCONFIGURED", "NONE", request.purpose(), true);
             return new OtpDomain.OtpDeliveryResult(request.requestId(), null,
                     OtpDomain.DeliveryStatus.FAILED, "Email transport not configured");
         }
+        logAttempt("EMAIL_DELIVERY_ATTEMPT", "SMTP", request.purpose(), false);
         try {
             MimeMessage msg = mailSender.createMimeMessage();
             var helper = new MimeMessageHelper(msg, false, StandardCharsets.UTF_8.name());
@@ -76,11 +83,32 @@ public class EmailOtpAdapter implements OtpDeliveryAdapter {
             return new OtpDomain.OtpDeliveryResult(request.requestId(), "smtp-" + request.requestId(),
                     OtpDomain.DeliveryStatus.SENT, null);
         } catch (MailException ex) {
+            logAttempt("EMAIL_SMTP_FAILURE", "RETRYABLE_FAILURE", request.purpose(), true);
             return new OtpDomain.OtpDeliveryResult(request.requestId(), null,
                     OtpDomain.DeliveryStatus.RETRYABLE_FAILURE, "SMTP delivery failed");
         } catch (Exception ex) {
+            logAttempt("EMAIL_SMTP_FAILURE", "FAILED", request.purpose(), true);
             return new OtpDomain.OtpDeliveryResult(request.requestId(), null,
                     OtpDomain.DeliveryStatus.FAILED, "Email construction failed");
+        }
+    }
+
+    private static void logAttempt(String event, String outcome, OtpPurpose purpose, boolean warn) {
+        MDC.put("event", event);
+        MDC.put("outcome", outcome);
+        MDC.put("channel", "EMAIL");
+        MDC.put("purpose", purpose.name());
+        try {
+            if (warn) {
+                log.warn(event);
+            } else {
+                log.info(event);
+            }
+        } finally {
+            MDC.remove("event");
+            MDC.remove("outcome");
+            MDC.remove("channel");
+            MDC.remove("purpose");
         }
     }
 }

@@ -47,6 +47,19 @@ class Errors {
         response.getWriter().write("{\"status\":" + ex.status().value() + ",\"code\":\"" + ex.code() + "\",\"message\":\"" + safeMsg + "\"}");
     }
 
+    @ExceptionHandler(com.janaseva.auth.otp.OtpDomain.OtpException.class)
+    void otpError(com.janaseva.auth.otp.OtpDomain.OtpException ex, HttpServletResponse response) throws IOException {
+        int status = switch (ex.code()) {
+            case "RATE_LIMITED", "VERIFY_RATE_LIMITED" -> 429;
+            case "OTP_STORAGE_UNAVAILABLE", "OTP_RATE_LIMIT_UNAVAILABLE", "NO_DELIVERY_ADAPTER" -> 503;
+            default -> 400;
+        };
+        response.setStatus(status);
+        response.setContentType("application/json");
+        String safeMsg = ex.getMessage() == null ? "" : ex.getMessage().replace("\"", "'");
+        response.getWriter().write("{\"status\":" + status + ",\"code\":\"" + ex.code() + "\",\"message\":\"" + safeMsg + "\"}");
+    }
+
     @ExceptionHandler(Exception.class)
     void failure(HttpServletResponse response) throws IOException {
         Gateway.error(response, 500);
