@@ -78,11 +78,13 @@ jobs:
 
   osv-scan:
     name: OSV Vulnerability Scan
-    uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable.yml@b063649de1d90608953d3544d68935524358a428 # v2.8.1
-    permissions:
-      actions: read
-      contents: read
-    with:
-      scan-args: --lockfile=./backend/pom.xml
-      fail-on-vuln: true
-      upload-sarif: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Run OSV-Scanner on backend pom.xml
+        uses: google/osv-scanner-action/osv-scanner-action@b063649de1d90608953d3544d68935524358a428 # v2.8.1
+        with:
+          scan-args: --lockfile=./backend/pom.xml
