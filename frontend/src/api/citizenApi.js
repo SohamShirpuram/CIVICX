@@ -74,20 +74,6 @@ export async function signupCitizen({ email, password }) {
   });
 }
 
-export async function verifyCitizenEmail({ userId, email, challengeId, otp }) {
-  return request('/api/v1/auth/citizen/verify-email', {
-    method: 'POST',
-    json: { userId, email, challengeId, otp }
-  });
-}
-
-export async function resendCitizenVerificationEmail({ userId, email, language = 'English' }) {
-  return request('/api/v1/auth/citizen/verify-email/resend', {
-    method: 'POST',
-    json: { userId, email, language: languageToCode(language).toUpperCase() }
-  });
-}
-
 export async function loginCitizen({ identifier, password, rememberMe = false }) {
   const data = await request('/api/v1/auth/citizen/login', {
     method: 'POST',
@@ -95,36 +81,6 @@ export async function loginCitizen({ identifier, password, rememberMe = false })
   });
   setAuthSession({ accessToken: data?.accessToken, sessionId: data?.sessionId });
   return data;
-}
-
-export async function requestCitizenEmailOtp({ email, language = 'English' }) {
-  return request('/api/v1/auth/citizen/otp/request', {
-    method: 'POST',
-    json: { email, language: languageToCode(language).toUpperCase() }
-  });
-}
-
-export async function loginCitizenWithOtp({ email, challengeId, transactionId, otp, rememberMe = false }) {
-  const data = await request('/api/v1/auth/citizen/otp/login', {
-    method: 'POST',
-    json: { email, challengeId, transactionId, otp, rememberMe, device: 'Browser' }
-  });
-  setAuthSession({ accessToken: data?.accessToken, sessionId: data?.sessionId });
-  return data;
-}
-
-export async function requestPasswordForgot({ email }) {
-  return request('/api/v1/auth/password/forgot', {
-    method: 'POST',
-    json: { email }
-  });
-}
-
-export async function resetPassword({ token, newPassword }) {
-  return request('/api/v1/auth/password/reset', {
-    method: 'POST',
-    json: { token, newPassword }
-  });
 }
 
 export async function listActiveSessions({ signal } = {}) {
@@ -137,10 +93,6 @@ export async function revokeSessionById(sessionId) {
 
 export async function fetchAuthCapabilities({ signal } = {}) {
   return request('/api/v1/auth/capabilities', { method: 'GET', signal });
-}
-
-export async function fetchGoogleAuthUrl({ signal } = {}) {
-  return request('/api/v1/auth/oauth/google/url', { method: 'GET', signal });
 }
 
 export async function createGuestSession() {

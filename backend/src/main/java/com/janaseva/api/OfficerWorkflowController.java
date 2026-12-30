@@ -76,9 +76,13 @@ public class OfficerWorkflowController {
     @GetMapping("/documents/{documentId}")
     @PreAuthorize("@access.directory()")
     public ResponseEntity<byte[]> downloadForOfficer(@PathVariable UUID documentId) {
-        byte[] bytes = documents.download(documentId, access.currentUserId(), true);
+        UUID officerId = access.currentUserId();
+        officerComplaints.assertDocumentInOfficerScope(documentId, officerId);
+        byte[] bytes = documents.download(documentId, officerId, true);
+        String filename = documents.safeDownloadFilename(documentId);
         return ResponseEntity.ok()
                 .header(HttpHeaders.CACHE_CONTROL, "no-store")
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + filename + "\"")
                 .contentType(MediaType.APPLICATION_OCTET_STREAM)
                 .body(bytes);
     }

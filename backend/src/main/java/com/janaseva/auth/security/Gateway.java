@@ -67,13 +67,7 @@ public class Gateway {
                     .requestMatchers(HttpMethod.POST,
                             "/api/v1/guest/grievances/track",
                             "/api/v1/auth/citizen/register",
-                            "/api/v1/auth/citizen/verify-email",
-                            "/api/v1/auth/citizen/verify-email/resend",
                             "/api/v1/auth/citizen/login",
-                            "/api/v1/auth/citizen/otp/request",
-                            "/api/v1/auth/citizen/otp/login",
-                            "/api/v1/auth/password/forgot",
-                            "/api/v1/auth/password/reset",
                             "/api/v1/auth/guest/session",
                             "/api/v1/auth/privileged/login",
                             "/api/v1/auth/officer/activate",
@@ -82,9 +76,7 @@ public class Gateway {
                             "/api/v1/auth/machine/token").permitAll()
                     .requestMatchers(HttpMethod.GET,
                             "/api/v1/auth/csrf",
-                            "/api/v1/auth/capabilities",
-                            "/api/v1/auth/oauth/google/url",
-                            "/api/v1/auth/oauth/google/callback").permitAll()
+                            "/api/v1/auth/capabilities").permitAll()
                     .requestMatchers("/api/v1/**").authenticated()
                     .anyRequest().denyAll()).build();
     }

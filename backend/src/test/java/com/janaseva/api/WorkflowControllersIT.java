@@ -1,7 +1,9 @@
 package com.janaseva.api;
 
-import com.janaseva.auth.otp.MockOtpDeliveryAdapter;
 import com.janaseva.auth.rbac.Access;
+import com.janaseva.auth.rbac.AuthService;
+import com.janaseva.auth.rbac.PasswordService;
+import com.janaseva.common.BusinessException;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.*;
@@ -26,8 +28,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest(properties = {
         "JANA_ORIGINS=https://nanded-muncipal-corp.netlify.app",
         "jana.features.business-api-enabled=true",
-        "jana.otp.mock-enabled=true",
-        "JANA_OTP_HMAC_SECRET=test-only-hmac-secret-at-least-32-chars"
+        "jana.features.document-upload-enabled=false"
 })
 @AutoConfigureMockMvc
 @Testcontainers
@@ -71,7 +72,10 @@ class WorkflowControllersIT {
     }
 
     @Autowired MockMvc mvc;
-    @Autowired MockOtpDeliveryAdapter mockOtp;
+    @Autowired AuthService authService;
+    @Autowired PasswordService passwordService;
+    @Autowired JdbcTemplate jdbc;
+    @Autowired org.springframework.data.redis.core.StringRedisTemplate redisTemplate;
 
     private static String extractJson(String json, String key) {
         var m = Pattern.compile("\"" + key + "\":\"([^\"]+)\"").matcher(json);
@@ -139,7 +143,7 @@ class WorkflowControllersIT {
                 .content(body))
                 .andExpect(status().isForbidden());
 
-        // 4. Valid CSRF + allowed Netlify Origin succeeds (201 Created)
+        // 4. Valid CSRF + allowed Netlify Origin succeeds (201 Created, ACTIVE immediately, no OTP)
         mvc.perform(post("/api/v1/auth/citizen/register")
                 .cookie(xsrfCookie)
                 .header("X-CSRF-TOKEN", xsrfCookie.getValue())
@@ -149,25 +153,44 @@ class WorkflowControllersIT {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.success").value(true))
                 .andExpect(jsonPath("$.data.userId").isNotEmpty())
-                .andExpect(jsonPath("$.data.otpChallengeId").isNotEmpty());
+                .andExpect(jsonPath("$.data.status").value("ACTIVE"))
+                .andExpect(jsonPath("$.data.otpChallengeId").doesNotExist());
 
-        // 5. Public capabilities endpoint + Email OTP request returning challengeId & transactionId
+        // 5. Public capabilities endpoint reflects all OTP and Google OAuth channels disabled; removed endpoints rejected
         mvc.perform(get("/api/v1/auth/capabilities"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.emailOtp").value(true));
+                .andExpect(jsonPath("$.data.emailOtp").value(false))
+                .andExpect(jsonPath("$.data.googleOAuth").value(false))
+                .andExpect(jsonPath("$.data.smsOtp").value(false))
+                .andExpect(jsonPath("$.data.whatsappOtp").value(false))
+                .andExpect(jsonPath("$.data.documentUpload").value(false));
 
-        mvc.perform(post("/api/v1/auth/citizen/otp/request")
-                .cookie(xsrfCookie)
-                .header("X-CSRF-TOKEN", xsrfCookie.getValue())
-                .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"email\":\"citizen.otp.test@example.org\"}"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.challengeId").isNotEmpty())
-                .andExpect(jsonPath("$.data.transactionId").isNotEmpty());
+        for (String getRemoved : new String[] {
+                "/api/v1/auth/oauth/google/url",
+                "/api/v1/auth/oauth/google/callback"
+        }) {
+            mvc.perform(get(getRemoved)).andExpect(status().isUnauthorized());
+        }
+
+        for (String removed : new String[] {
+                "/api/v1/auth/citizen/otp/request",
+                "/api/v1/auth/citizen/otp/login",
+                "/api/v1/auth/citizen/verify-email",
+                "/api/v1/auth/citizen/verify-email/resend",
+                "/api/v1/auth/password/forgot",
+                "/api/v1/auth/password/reset"
+        }) {
+            mvc.perform(post(removed)
+                    .cookie(xsrfCookie)
+                    .header("X-CSRF-TOKEN", xsrfCookie.getValue())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{}"))
+                    .andExpect(status().isUnauthorized());
+        }
     }
 
     @Test
-    void fullCitizenRegistrationAndEmailOtpLoginWorkflow() throws Exception {
+    void directCitizenRegistrationImmediateLoginAndSecurityChecks() throws Exception {
         var csrfRes = mvc.perform(get("/api/v1/auth/csrf")
                 .header("Origin", "https://nanded-muncipal-corp.netlify.app"))
                 .andExpect(status().isOk())
@@ -175,7 +198,25 @@ class WorkflowControllersIT {
         var xsrfCookie = csrfRes.getResponse().getCookie("XSRF-TOKEN");
         assertNotNull(xsrfCookie);
 
-        String email = "e2e.citizen.otp@example.org";
+        // Invalid email and weak password rejected
+        mvc.perform(post("/api/v1/auth/citizen/register")
+                .cookie(xsrfCookie)
+                .header("X-CSRF-TOKEN", xsrfCookie.getValue())
+                .header("Origin", "https://nanded-muncipal-corp.netlify.app")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"email\":\"not-an-email\",\"password\":\"ValidCitizenPass!2026\"}"))
+                .andExpect(status().isBadRequest());
+
+        mvc.perform(post("/api/v1/auth/citizen/register")
+                .cookie(xsrfCookie)
+                .header("X-CSRF-TOKEN", xsrfCookie.getValue())
+                .header("Origin", "https://nanded-muncipal-corp.netlify.app")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"email\":\"weak.citizen@example.org\",\"password\":\"short\"}"))
+                .andExpect(status().isBadRequest());
+
+        // Successful registration without OTP or Gmail config
+        String email = "direct.citizen@example.org";
         String regJson = mvc.perform(post("/api/v1/auth/citizen/register")
                 .cookie(xsrfCookie)
                 .header("X-CSRF-TOKEN", xsrfCookie.getValue())
@@ -184,34 +225,27 @@ class WorkflowControllersIT {
                 .content("{\"email\":\"" + email + "\",\"password\":\"ValidCitizenPass!2026\"}"))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.data.userId").isNotEmpty())
-                .andExpect(jsonPath("$.data.otpChallengeId").isNotEmpty())
+                .andExpect(jsonPath("$.data.status").value("ACTIVE"))
+                .andExpect(jsonPath("$.data.otpChallengeId").doesNotExist())
                 .andReturn().getResponse().getContentAsString();
-
         String userId = extractJson(regJson, "userId");
-        String regChallengeId = extractJson(regJson, "otpChallengeId");
 
-        // Enumeration-safe resend for unknown user returns 200 without challengeId
-        mvc.perform(post("/api/v1/auth/citizen/verify-email/resend")
+        // Email remains unverified (not falsely marked verified)
+        Long verifiedCount = jdbc.queryForObject(
+                "select count(*) from foundation.user_contacts where user_id = ? and verified_at is not null",
+                Long.class, UUID.fromString(userId));
+        assertEquals(0L, verifiedCount);
+
+        // Duplicate email rejected with 409 Conflict
+        mvc.perform(post("/api/v1/auth/citizen/register")
                 .cookie(xsrfCookie)
                 .header("X-CSRF-TOKEN", xsrfCookie.getValue())
                 .header("Origin", "https://nanded-muncipal-corp.netlify.app")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"userId\":\"" + UUID.randomUUID() + "\",\"email\":\"unknown.citizen@example.org\"}"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.challengeId").doesNotExist());
+                .content("{\"email\":\"" + email + "\",\"password\":\"ValidCitizenPass!2026\"}"))
+                .andExpect(status().isConflict());
 
-        String regOtp = mockOtp.sent().getLast().otp();
-
-        mvc.perform(post("/api/v1/auth/citizen/verify-email")
-                .cookie(xsrfCookie)
-                .header("X-CSRF-TOKEN", xsrfCookie.getValue())
-                .header("Origin", "https://nanded-muncipal-corp.netlify.app")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"userId\":\"" + userId + "\",\"email\":\"" + email + "\",\"challengeId\":\""
-                        + regChallengeId + "\",\"otp\":\"" + regOtp + "\"}"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.status").value("ACTIVE"));
-
+        // Immediate email + password login succeeds and grants protected access
         String pwdLoginJson = mvc.perform(post("/api/v1/auth/citizen/login")
                 .cookie(xsrfCookie)
                 .header("X-CSRF-TOKEN", xsrfCookie.getValue())
@@ -231,36 +265,86 @@ class WorkflowControllersIT {
         mvc.perform(get("/api/v1/citizen/profile").header("Authorization", "Bearer " + pwdToken))
                 .andExpect(status().isOk());
 
-        String otpReqJson = mvc.perform(post("/api/v1/auth/citizen/otp/request")
+        // Document upload endpoint rejects with 503 DOCUMENT_UPLOAD_DISABLED when flag is false
+        var mockFile = new org.springframework.mock.web.MockMultipartFile(
+                "file", "proof.pdf", "application/pdf", new byte[] { '%', 'P', 'D', 'F', '-', '1', '.', '4' });
+        mvc.perform(multipart("/api/v1/citizen/documents")
+                .file(mockFile)
+                .param("resourceId", UUID.randomUUID().toString())
+                .cookie(xsrfCookie)
+                .header("X-CSRF-TOKEN", xsrfCookie.getValue())
+                .header("Origin", "https://nanded-muncipal-corp.netlify.app")
+                .header("Authorization", "Bearer " + pwdToken))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.code").value("DOCUMENT_UPLOAD_DISABLED"));
+
+        // Existing Google-only account is preserved, cannot be taken over via register, and cannot log in with password
+        UUID googleOnlyId = UUID.randomUUID();
+        String googleOnlyEmail = "legacy.google@example.org";
+        jdbc.update("insert into foundation.users(id, status, credential_version, version) values (?, 'PENDING_ACTIVATION', 0, 0)", googleOnlyId);
+        jdbc.update("""
+            insert into foundation.user_contacts(user_id, kind, display_value, identifier, expires_at)
+            values (?, 'EMAIL', ?, ?, ?)
+            """, googleOnlyId, googleOnlyEmail, googleOnlyEmail, java.sql.Timestamp.from(java.time.Instant.now().plusSeconds(3600)));
+        jdbc.queryForObject("select foundation.verify_user_contact(?, ?, ?)", Object.class,
+                googleOnlyId, googleOnlyEmail, java.sql.Timestamp.from(java.time.Instant.now()));
+        jdbc.queryForObject("select foundation.activate_user_account(?, ?)", Object.class, googleOnlyId, "GOOGLE_OIDC");
+        jdbc.update("insert into foundation.citizen_profiles(user_id) values (?)", googleOnlyId);
+        jdbc.update("""
+            insert into foundation.external_identities(user_id, provider, issuer, subject)
+            values (?, 'google', 'https://accounts.google.com', ?)
+            """, googleOnlyId, "legacy-sub-" + googleOnlyId);
+
+        mvc.perform(post("/api/v1/auth/citizen/register")
                 .cookie(xsrfCookie)
                 .header("X-CSRF-TOKEN", xsrfCookie.getValue())
                 .header("Origin", "https://nanded-muncipal-corp.netlify.app")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"email\":\"" + email + "\"}"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.challengeId").isNotEmpty())
-                .andExpect(jsonPath("$.data.transactionId").isNotEmpty())
-                .andReturn().getResponse().getContentAsString();
+                .content("{\"email\":\"" + googleOnlyEmail + "\",\"password\":\"ValidCitizenPass!2026\"}"))
+                .andExpect(status().isConflict());
 
-        String loginChallengeId = extractJson(otpReqJson, "challengeId");
-        String txId = extractJson(otpReqJson, "transactionId");
-        String loginOtp = mockOtp.sent().getLast().otp();
-
-        String otpLoginJson = mvc.perform(post("/api/v1/auth/citizen/otp/login")
+        mvc.perform(post("/api/v1/auth/citizen/login")
                 .cookie(xsrfCookie)
                 .header("X-CSRF-TOKEN", xsrfCookie.getValue())
                 .header("Origin", "https://nanded-muncipal-corp.netlify.app")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"email\":\"" + email + "\",\"challengeId\":\"" + loginChallengeId
-                        + "\",\"transactionId\":\"" + txId + "\",\"otp\":\"" + loginOtp + "\",\"rememberMe\":false}"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.accessToken").isNotEmpty())
-                .andReturn().getResponse().getContentAsString();
-        String otpToken = extractJson(otpLoginJson, "accessToken");
+                .content("{\"email\":\"" + googleOnlyEmail + "\",\"password\":\"ValidCitizenPass!2026\",\"rememberMe\":false}"))
+                .andExpect(status().isUnauthorized());
 
-        mvc.perform(get("/api/v1/auth/me").header("Authorization", "Bearer " + otpToken))
+        // Legacy PENDING_ACTIVATION account: wrong password keeps PENDING_ACTIVATION; right password activates safely
+        UUID pendingId = UUID.randomUUID();
+        String pendingEmail = "legacy.pending@example.org";
+        jdbc.update("insert into foundation.users(id, status, credential_version, version) values (?, 'PENDING_ACTIVATION', 0, 0)", pendingId);
+        jdbc.update("""
+            insert into foundation.user_contacts(user_id, kind, display_value, identifier, expires_at)
+            values (?, 'EMAIL', ?, ?, ?)
+            """, pendingId, pendingEmail, pendingEmail, java.sql.Timestamp.from(java.time.Instant.now().plusSeconds(3600)));
+        jdbc.update("insert into foundation.citizen_profiles(user_id) values (?)", pendingId);
+        UUID citizenRoleId = jdbc.queryForObject("select id from foundation.roles where code = 'CITIZEN'", UUID.class);
+        jdbc.update("insert into foundation.user_role_assignments(user_id, role_id, scope) values (?, ?, 'SELF')", pendingId, citizenRoleId);
+        passwordService.setOrChangePassword(pendingId, "LegacyPendingPass!2026", false);
+
+        mvc.perform(post("/api/v1/auth/citizen/login")
+                .cookie(xsrfCookie)
+                .header("X-CSRF-TOKEN", xsrfCookie.getValue())
+                .header("Origin", "https://nanded-muncipal-corp.netlify.app")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"email\":\"" + pendingEmail + "\",\"password\":\"WrongPassword!2026\",\"rememberMe\":false}"))
+                .andExpect(status().isUnauthorized());
+        assertEquals("PENDING_ACTIVATION",
+                jdbc.queryForObject("select status from foundation.users where id = ?", String.class, pendingId));
+
+        mvc.perform(post("/api/v1/auth/citizen/login")
+                .cookie(xsrfCookie)
+                .header("X-CSRF-TOKEN", xsrfCookie.getValue())
+                .header("Origin", "https://nanded-muncipal-corp.netlify.app")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"email\":\"" + pendingEmail + "\",\"password\":\"LegacyPendingPass!2026\",\"rememberMe\":false}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.id").value(userId))
-                .andExpect(jsonPath("$.data.status").value("ACTIVE"));
+                .andExpect(jsonPath("$.data.accessToken").isNotEmpty());
+        assertEquals("ACTIVE",
+                jdbc.queryForObject("select status from foundation.users where id = ?", String.class, pendingId));
+        assertEquals(0L,
+                jdbc.queryForObject("select count(*) from foundation.user_contacts where user_id = ? and verified_at is not null", Long.class, pendingId));
     }
 }

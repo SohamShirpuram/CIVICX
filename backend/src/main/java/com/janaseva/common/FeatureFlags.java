@@ -12,13 +12,14 @@ public class FeatureFlags {
     private boolean businessApiEnabled = false;
     private String aiMode = "DISABLED";
     private boolean guruAiEnabled = false;
-    private boolean authEmailOtpEnabled = true;
-    private boolean authGoogleEnabled = true;
+    private boolean authEmailOtpEnabled = false;
+    private boolean authGoogleEnabled = false;
     private boolean authSmsOtpEnabled = false;
     private boolean authWhatsappOtpEnabled = false;
     private boolean authWebauthnEnabled = false;
     private boolean outboxEnabled = true;
     private boolean notificationsMockEnabled = false;
+    private boolean documentUploadEnabled = false;
 
     public boolean isBusinessApiEnabled() { return businessApiEnabled; }
     public void setBusinessApiEnabled(boolean businessApiEnabled) { this.businessApiEnabled = businessApiEnabled; }
@@ -57,4 +58,7 @@ public class FeatureFlags {
     public void setNotificationsMockEnabled(boolean notificationsMockEnabled) {
         this.notificationsMockEnabled = notificationsMockEnabled;
     }
+
+    public boolean isDocumentUploadEnabled() { return documentUploadEnabled; }
+    public void setDocumentUploadEnabled(boolean documentUploadEnabled) { this.documentUploadEnabled = documentUploadEnabled; }
 }

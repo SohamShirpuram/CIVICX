@@ -40,6 +40,7 @@ public class CitizenWorkflowController {
     private final HybridSearchService search;
     private final TrackingService tracking;
     private final JdbcTemplate db;
+    private final com.janaseva.common.FeatureFlags flags;
 
     public CitizenWorkflowController(
             Access access,
@@ -51,7 +52,8 @@ public class CitizenWorkflowController {
             NotificationService notifications,
             HybridSearchService search,
             TrackingService tracking,
-            JdbcTemplate db) {
+            JdbcTemplate db,
+            com.janaseva.common.FeatureFlags flags) {
         this.access = access;
         this.drafts = drafts;
         this.grievances = grievances;
@@ -62,6 +64,7 @@ public class CitizenWorkflowController {
         this.search = search;
         this.tracking = tracking;
         this.db = db;
+        this.flags = flags;
     }
 
     public record DraftCreateReq(@NotNull UUID municipalityId, UUID wardId, UUID categoryId,
@@ -78,7 +81,10 @@ public class CitizenWorkflowController {
         var rows = db.queryForList("""
             select u.id, u.status,
                    (select c.display_value from foundation.user_contacts c
-                    where c.user_id = u.id and c.kind = 'EMAIL' and c.verified_at is not null limit 1) as email,
+                    where c.user_id = u.id and c.kind = 'EMAIL'
+                    order by (c.verified_at is not null) desc, c.created_at asc limit 1) as email,
+                   exists(select 1 from foundation.user_contacts c
+                    where c.user_id = u.id and c.kind = 'EMAIL' and c.verified_at is not null) as email_verified,
                    (select c.display_value from foundation.user_contacts c
                     where c.user_id = u.id and c.kind = 'MOBILE' and c.verified_at is not null limit 1) as mobile
             from foundation.users u where u.id = ?
@@ -149,8 +155,14 @@ public class CitizenWorkflowController {
             @RequestParam UUID resourceId,
             @RequestParam(defaultValue = "GRIEVANCE_ATTACHMENT") String documentType,
             @RequestPart("file") MultipartFile file) throws Exception {
+        if (!flags.isDocumentUploadEnabled()) {
+            throw new com.janaseva.common.BusinessException(HttpStatus.SERVICE_UNAVAILABLE,
+                    "DOCUMENT_UPLOAD_DISABLED", "Document attachments are temporarily unavailable.");
+        }
+        UUID userId = access.currentUserId();
+        grievances.getOwned(resourceId, userId);
         byte[] bytes = file.getBytes();
-        var meta = documents.upload(access.currentUserId(), "CITIZEN", resourceId, documentType,
+        var meta = documents.upload(userId, "CITIZEN", resourceId, documentType,
                 file.getOriginalFilename(), file.getContentType(), bytes, clamAv.scan(bytes));
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.ok(meta));
     }
@@ -158,8 +170,10 @@ public class CitizenWorkflowController {
     @GetMapping("/citizen/documents/{documentId}")
     public ResponseEntity<byte[]> downloadOwnDocument(@PathVariable UUID documentId) {
         byte[] bytes = documents.download(documentId, access.currentUserId(), false);
+        String filename = documents.safeDownloadFilename(documentId);
         return ResponseEntity.ok()
                 .header(HttpHeaders.CACHE_CONTROL, "no-store")
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + filename + "\"")
                 .contentType(MediaType.APPLICATION_OCTET_STREAM)
                 .body(bytes);
     }

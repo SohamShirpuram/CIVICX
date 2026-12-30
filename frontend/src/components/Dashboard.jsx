@@ -30,6 +30,7 @@ import {
   createComplaintDraft,
   deleteDraftAttachment,
   fetchActivePolicySummary,
+  fetchAuthCapabilities,
   fetchCitizenNotifications,
   fetchComplaintDetail,
   fetchSession,
@@ -169,6 +170,7 @@ export default function Dashboard({ initialPath }) {
   const [formErrorKey, setFormErrorKey] = useState('');
   const [attachments, setAttachments] = useState([]);
   const [attachmentErrorKeys, setAttachmentErrorKeys] = useState([]);
+  const [documentUploadEnabled, setDocumentUploadEnabled] = useState(false);
   const attachmentsRef = useRef(attachments);
   attachmentsRef.current = attachments;
   const attachmentUrlsRef = useRef([]);
@@ -195,6 +197,18 @@ export default function Dashboard({ initialPath }) {
       ? getInitialLocation().trackId
       : ''
   );
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchAuthCapabilities({ signal: controller.signal })
+      .then((caps) => {
+        if (!controller.signal.aborted && caps) {
+          setDocumentUploadEnabled(Boolean(caps.documentUpload));
+        }
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, []);
 
   const refreshNotifications = useCallback(async (role) => {
     if (role !== 'ROLE_CITIZEN') {
@@ -634,7 +648,7 @@ export default function Dashboard({ initialPath }) {
       const pendingUploads = attachmentsRef.current.filter(
         (item) => item?.file && (!item.serverAttachmentId || item.serverDraftId !== draft.draftId)
       );
-      if (pendingUploads.length > 0 && draft?.draftId) {
+      if (documentUploadEnabled && pendingUploads.length > 0 && draft?.draftId) {
         const rawFiles = pendingUploads.map((item) => item.file);
         const uploadRes = await uploadDraftAttachments(draft.draftId, rawFiles);
         const uploadedList = Array.isArray(uploadRes?.attachments) ? uploadRes.attachments : [];
@@ -1731,6 +1745,7 @@ export default function Dashboard({ initialPath }) {
             onStartNewComplaint={handleStartNewComplaint}
             attachments={attachments}
             attachmentErrorKeys={attachmentErrorKeys}
+            documentUploadEnabled={documentUploadEnabled}
             onAddAttachments={handleAddAttachments}
             onRemoveAttachment={handleRemoveAttachment}
             policyState={policyState}

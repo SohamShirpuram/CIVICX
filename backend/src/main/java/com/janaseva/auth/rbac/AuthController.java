@@ -1,10 +1,5 @@
 package com.janaseva.auth.rbac;
 
-import com.janaseva.auth.otp.OtpChannel;
-import com.janaseva.auth.otp.OtpDomain;
-import com.janaseva.auth.otp.OtpLanguage;
-import com.janaseva.auth.otp.OtpPurpose;
-import com.janaseva.auth.otp.OtpService;
 import com.janaseva.common.ApiResponse;
 import com.janaseva.common.BusinessException;
 import com.janaseva.common.FeatureFlags;
@@ -31,29 +26,21 @@ public class AuthController {
     private final HumanSessions sessions;
     private final PasswordService passwords;
     private final MfaService mfa;
-    private final OtpService otpService;
     private final MachineAuthService machineAuth;
     private final FeatureFlags flags;
 
     public AuthController(AuthService authService, HumanSessions sessions, PasswordService passwords,
-                          MfaService mfa, OtpService otpService, MachineAuthService machineAuth, FeatureFlags flags) {
+                          MfaService mfa, MachineAuthService machineAuth, FeatureFlags flags) {
         this.authService = authService;
         this.sessions = sessions;
         this.passwords = passwords;
         this.mfa = mfa;
-        this.otpService = otpService;
         this.machineAuth = machineAuth;
         this.flags = flags;
     }
 
     public record RegisterReq(@NotBlank String email, @NotBlank String password) {}
-    public record VerifyEmailReq(@NotNull UUID userId, @NotBlank String email, @NotNull UUID challengeId, @NotBlank String otp) {}
-    public record ResendVerifyReq(@NotNull UUID userId, @NotBlank String email, OtpLanguage language) {}
     public record LoginReq(@NotBlank String email, @NotBlank String password, boolean rememberMe, String device) {}
-    public record OtpReq(@NotBlank String email, OtpLanguage language) {}
-    public record OtpLoginReq(@NotBlank String email, @NotNull UUID challengeId, @NotNull UUID transactionId, @NotBlank String otp, boolean rememberMe, String device) {}
-    public record ForgotReq(@NotBlank String email) {}
-    public record ResetReq(@NotBlank String token, @NotBlank String newPassword) {}
     public record ChangePwdReq(@NotBlank String currentPassword, @NotBlank String newPassword) {}
     public record PrivilegedLoginReq(@NotBlank String email, @NotBlank String password, @NotBlank String mfaCode, String device) {}
     public record ProvisionReq(@NotBlank String email, @NotBlank String roleCode, @NotNull UUID municipalityId, UUID departmentId, UUID sectionId, UUID wardId, @NotBlank String code) {}
@@ -63,17 +50,16 @@ public class AuthController {
     public record RecoveryRegenReq(@NotBlank String currentPassword) {}
     public record MachineTokenReq(@NotBlank String clientId, @NotBlank String clientSecret) {}
     public record TokenResp(UUID sessionId, String accessToken, long expiresInSeconds) {}
-    public record OtpRequestResp(UUID challengeId, UUID transactionId, OtpChannel channel, OtpPurpose purpose,
-                                 String maskedDestination, java.time.Instant expiresAt, OtpDomain.DeliveryStatus deliveryStatus) {}
 
     @GetMapping("/capabilities")
     public ApiResponse<Map<String, Boolean>> capabilities() {
         return ApiResponse.ok(Map.of(
-                "emailOtp", flags.isAuthEmailOtpEnabled(),
-                "googleOAuth", flags.isAuthGoogleEnabled(),
-                "smsOtp", flags.isAuthSmsOtpEnabled(),
-                "whatsappOtp", flags.isAuthWhatsappOtpEnabled(),
-                "webauthn", flags.isAuthWebauthnEnabled()));
+                "emailOtp", false,
+                "googleOAuth", false,
+                "smsOtp", false,
+                "whatsappOtp", false,
+                "webauthn", flags.isAuthWebauthnEnabled(),
+                "documentUpload", flags.isDocumentUploadEnabled()));
     }
 
     @GetMapping("/csrf")
@@ -94,75 +80,11 @@ public class AuthController {
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.ok(res));
     }
 
-    @PostMapping("/citizen/verify-email")
-    public ApiResponse<Map<String, String>> verifyEmail(@Valid @RequestBody VerifyEmailReq req) {
-        authService.verifyCitizenEmailAndActivate(req.userId(), req.email(), req.challengeId(), req.otp());
-        return ApiResponse.ok(Map.of("status", "ACTIVE"));
-    }
-
-    @PostMapping("/citizen/verify-email/resend")
-    public ApiResponse<Map<String, Object>> resendVerifyEmail(
-            @Valid @RequestBody ResendVerifyReq req, HttpServletRequest http) {
-        if (!flags.isAuthEmailOtpEnabled()) {
-            throw new BusinessException(HttpStatus.FORBIDDEN, "EMAIL_OTP_DISABLED", "Email OTP is disabled");
-        }
-        var summary = authService.resendCitizenVerificationEmail(
-                req.userId(), req.email(), req.language(), http.getRemoteAddr(), http.getHeader("X-Forwarded-For"));
-        if (summary == null) {
-            return ApiResponse.ok(Map.of("message", "If an unverified registration exists, a verification code has been sent."));
-        }
-        return ApiResponse.ok(Map.of(
-                "challengeId", summary.challengeId(),
-                "maskedDestination", summary.maskedDestination(),
-                "expiresAt", summary.expiresAt(),
-                "message", "Verification code sent."));
-    }
-
     @PostMapping("/citizen/login")
     public ResponseEntity<ApiResponse<TokenResp>> loginCitizen(@Valid @RequestBody LoginReq req) {
         var pair = authService.loginCitizenPassword(req.email(), req.password(), req.rememberMe(), req.device());
         return ResponseEntity.ok().headers(BrowserTokens.headers(pair))
                 .body(ApiResponse.ok(new TokenResp(pair.session, pair.access, 900)));
-    }
-
-    @PostMapping("/citizen/otp/request")
-    public ApiResponse<OtpRequestResp> requestEmailOtp(
-            @Valid @RequestBody OtpReq req, HttpServletRequest http) {
-        if (!flags.isAuthEmailOtpEnabled()) {
-            throw new BusinessException(HttpStatus.FORBIDDEN, "EMAIL_OTP_DISABLED", "Email OTP is disabled");
-        }
-        UUID txId = UUID.randomUUID();
-        var summary = otpService.requestOtp(new OtpDomain.OtpRequest(
-                null, txId, req.email(), OtpChannel.EMAIL, OtpPurpose.PASSWORDLESS_LOGIN,
-                req.language(), http.getRemoteAddr(), http.getHeader("X-Forwarded-For")));
-        if (summary.deliveryStatus() != OtpDomain.DeliveryStatus.SENT) {
-            throw new BusinessException(HttpStatus.SERVICE_UNAVAILABLE, "EMAIL_DELIVERY_FAILED",
-                    "Unable to send verification email right now. Please try again shortly.");
-        }
-        return ApiResponse.ok(new OtpRequestResp(
-                summary.challengeId(), txId, summary.channel(), summary.purpose(),
-                summary.maskedDestination(), summary.expiresAt(), summary.deliveryStatus()));
-    }
-
-    @PostMapping("/citizen/otp/login")
-    public ResponseEntity<ApiResponse<TokenResp>> loginOtp(@Valid @RequestBody OtpLoginReq req) {
-        var pair = authService.loginCitizenOtp(req.email(), req.challengeId(), req.transactionId(),
-                req.otp(), req.rememberMe(), req.device());
-        return ResponseEntity.ok().headers(BrowserTokens.headers(pair))
-                .body(ApiResponse.ok(new TokenResp(pair.session, pair.access, 900)));
-    }
-
-    @PostMapping("/password/forgot")
-    public ApiResponse<Map<String, String>> forgot(@Valid @RequestBody ForgotReq req) {
-        // Enumeration-resistant: always return 200 OK regardless of whether email exists
-        authService.forgotPasswordEnumerationSafe(req.email());
-        return ApiResponse.ok(Map.of("message", "If an active account matches, recovery instructions have been issued."));
-    }
-
-    @PostMapping("/password/reset")
-    public ApiResponse<Map<String, String>> reset(@Valid @RequestBody ResetReq req) {
-        passwords.consumeResetTokenAndSetPassword(req.token(), req.newPassword(), false);
-        return ApiResponse.ok(Map.of("status", "PASSWORD_RESET"));
     }
 
     @PostMapping("/password/change")
@@ -202,21 +124,6 @@ public class AuthController {
     public ApiResponse<Map<String, String>> confirmInitialTotp(@Valid @RequestBody InitialTotpConfirmReq req) {
         authService.confirmInitialTotp(req.email(), req.password(), req.code());
         return ApiResponse.ok(Map.of("status", "MFA_ENABLED"));
-    }
-
-    @GetMapping("/oauth/google/url")
-    public ApiResponse<Map<String, String>> googleUrl() {
-        return ApiResponse.ok(Map.of("url", authService.createGoogleAuthUrl()));
-    }
-
-    @GetMapping("/oauth/google/callback")
-    public ResponseEntity<ApiResponse<TokenResp>> googleCallback(
-            @RequestParam String code,
-            @RequestParam String state,
-            @RequestParam(required = false) String device) {
-        var pair = authService.handleGoogleAuthorizationCode(code, state, device);
-        return ResponseEntity.ok().headers(BrowserTokens.headers(pair))
-                .body(ApiResponse.ok(new TokenResp(pair.session, pair.access, 900)));
     }
 
     @PostMapping("/refresh")

@@ -2,16 +2,9 @@ import React, { useEffect, useState } from 'react';
 import {
   createGuestSession,
   fetchAuthCapabilities,
-  fetchGoogleAuthUrl,
   getApiErrorMessage,
   loginCitizen,
-  loginCitizenWithOtp,
-  requestCitizenEmailOtp,
-  requestPasswordForgot,
-  resendCitizenVerificationEmail,
-  resetPassword,
-  signupCitizen,
-  verifyCitizenEmail
+  signupCitizen
 } from '../api/citizenApi.js';
 import { waitForBackendReady } from '../api/request.js';
 import { ROUTES } from '../navigation.js';
@@ -26,7 +19,7 @@ export default function LoginPage({
   onAuthSuccess,
   onNavigate
 }) {
-  // welcome | login | otp-login | signup | verify-email | forgot | reset
+  // welcome | login | signup
   const [mode, setMode] = useState('welcome');
   const [identifier, setIdentifier] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
@@ -34,23 +27,11 @@ export default function LoginPage({
 
   const [signupForm, setSignupForm] = useState({
     email: '',
-    password: '',
-    confirmPassword: ''
+    password: ''
   });
-  const [pendingReg, setPendingReg] = useState(null); // { userId, email, challengeId, maskedEmail }
-  const [verifyOtpCode, setVerifyOtpCode] = useState('');
-
-  const [otpEmail, setOtpEmail] = useState('');
-  const [otpChallenge, setOtpChallenge] = useState(null); // { challengeId, transactionId, maskedDestination }
-  const [otpCode, setOtpCode] = useState('');
-  const [cooldownSec, setCooldownSec] = useState(0);
-
-  const [forgotEmail, setForgotEmail] = useState('');
-  const [resetToken, setResetToken] = useState('');
-  const [resetNewPassword, setResetNewPassword] = useState('');
 
   const [capabilities, setCapabilities] = useState({
-    emailOtp: true,
+    emailOtp: false,
     googleOAuth: false,
     smsOtp: false,
     whatsappOtp: false,
@@ -77,12 +58,6 @@ export default function LoginPage({
     }).catch(() => {});
     return () => controller.abort();
   }, []);
-
-  useEffect(() => {
-    if (cooldownSec <= 0) return undefined;
-    const id = window.setTimeout(() => setCooldownSec((s) => Math.max(0, s - 1)), 1000);
-    return () => window.clearTimeout(id);
-  }, [cooldownSec]);
 
   const switchMode = (next) => {
     setErrorMsg('');
@@ -115,57 +90,6 @@ export default function LoginPage({
     }
   };
 
-  const handleSendLoginOtp = async (e) => {
-    e.preventDefault();
-    setErrorMsg('');
-    setStatusMsg('');
-    const email = otpEmail.trim().toLowerCase();
-    if (!EMAIL_RE.test(email)) {
-      setErrorMsg('Enter a valid email address.');
-      return;
-    }
-    setIsLoading(true);
-    try {
-      const res = await requestCitizenEmailOtp({ email, language });
-      setOtpChallenge({
-        challengeId: res.challengeId,
-        transactionId: res.transactionId,
-        maskedDestination: res.maskedDestination || email
-      });
-      setCooldownSec(60);
-      setStatusMsg(`Verification code sent to ${res.maskedDestination || email}.`);
-    } catch (err) {
-      setErrorMsg(getApiErrorMessage(err, 'Could not send verification code.'));
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const handleVerifyLoginOtp = async (e) => {
-    e.preventDefault();
-    setErrorMsg('');
-    if (!otpChallenge || !/^\d{6}$/.test(otpCode.trim())) {
-      setErrorMsg('Enter the 6-digit verification code.');
-      return;
-    }
-    setIsLoading(true);
-    try {
-      const authRes = await loginCitizenWithOtp({
-        email: otpEmail.trim().toLowerCase(),
-        challengeId: otpChallenge.challengeId,
-        transactionId: otpChallenge.transactionId,
-        otp: otpCode.trim(),
-        rememberMe
-      });
-      setOtpCode('');
-      if (onAuthSuccess) await onAuthSuccess(authRes);
-    } catch (err) {
-      setErrorMsg(getApiErrorMessage(err, 'Invalid or expired verification code.'));
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
   const handleSignup = async (e) => {
     e.preventDefault();
     setErrorMsg('');
@@ -181,132 +105,17 @@ export default function LoginPage({
       setErrorMsg('Password must be between 12 and 128 characters.');
       return;
     }
-    if (password !== signupForm.confirmPassword) {
-      setErrorMsg('Password and confirm password must match.');
-      return;
-    }
 
     setIsLoading(true);
     try {
-      const regRes = await signupCitizen({ email, password });
-      setPendingReg({
-        userId: regRes.userId,
-        email,
-        challengeId: regRes.otpChallengeId,
-        maskedEmail: regRes.maskedEmail || email
-      });
-      setSignupForm((prev) => ({ ...prev, password: '', confirmPassword: '' }));
-      setCooldownSec(60);
-      setStatusMsg(`Account created. Enter the 6-digit verification code sent to ${regRes.maskedEmail || email}.`);
-      setMode('verify-email');
+      await signupCitizen({ email, password });
+      setSignupForm({ email: '', password: '' });
+      setIdentifier(email);
+      setStatusMsg('Account created successfully. You can now sign in with your email and password.');
+      setMode('login');
     } catch (err) {
       setErrorMsg(getApiErrorMessage(err, 'Could not create account. Please try again.'));
     } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const handleVerifyRegistrationEmail = async (e) => {
-    e.preventDefault();
-    setErrorMsg('');
-    if (!pendingReg || !/^\d{6}$/.test(verifyOtpCode.trim())) {
-      setErrorMsg('Enter the 6-digit email verification code.');
-      return;
-    }
-    setIsLoading(true);
-    try {
-      await verifyCitizenEmail({
-        userId: pendingReg.userId,
-        email: pendingReg.email,
-        challengeId: pendingReg.challengeId,
-        otp: verifyOtpCode.trim()
-      });
-      setVerifyOtpCode('');
-      setIdentifier(pendingReg.email);
-      setPendingReg(null);
-      setMode('login');
-      setStatusMsg('Email verified. You can now sign in with your email and password.');
-    } catch (err) {
-      setErrorMsg(getApiErrorMessage(err, 'Invalid or expired verification code.'));
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const handleResendRegistrationEmail = async () => {
-    if (!pendingReg) return;
-    setErrorMsg('');
-    setStatusMsg('');
-    setIsLoading(true);
-    try {
-      const res = await resendCitizenVerificationEmail({
-        userId: pendingReg.userId,
-        email: pendingReg.email,
-        language
-      });
-      if (res?.challengeId) {
-        setPendingReg((prev) => (prev ? { ...prev, challengeId: res.challengeId } : prev));
-      }
-      setCooldownSec(60);
-      setStatusMsg(`Verification code resent to ${res?.maskedDestination || pendingReg.maskedEmail}.`);
-    } catch (err) {
-      setErrorMsg(getApiErrorMessage(err, 'Could not resend verification code.'));
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const handleForgotSubmit = async (e) => {
-    e.preventDefault();
-    setErrorMsg('');
-    const email = forgotEmail.trim().toLowerCase();
-    if (!EMAIL_RE.test(email)) {
-      setErrorMsg('Enter a valid email address.');
-      return;
-    }
-    setIsLoading(true);
-    try {
-      const res = await requestPasswordForgot({ email });
-      setStatusMsg(res?.message || 'If an active account matches, recovery instructions have been issued.');
-      setMode('reset');
-    } catch (err) {
-      setErrorMsg(getApiErrorMessage(err, 'Could not process password recovery request.'));
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const handleResetSubmit = async (e) => {
-    e.preventDefault();
-    setErrorMsg('');
-    if (!resetToken.trim() || resetNewPassword.length < 12) {
-      setErrorMsg('Enter the recovery token and a new password (12+ characters).');
-      return;
-    }
-    setIsLoading(true);
-    try {
-      await resetPassword({ token: resetToken.trim(), newPassword: resetNewPassword });
-      setResetToken('');
-      setResetNewPassword('');
-      setMode('login');
-      setStatusMsg('Password updated. Sign in with your new password.');
-    } catch (err) {
-      setErrorMsg(getApiErrorMessage(err, 'Invalid or expired recovery token.'));
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const handleGoogleLogin = async () => {
-    setErrorMsg('');
-    setIsLoading(true);
-    try {
-      const res = await fetchGoogleAuthUrl();
-      if (res?.url) {
-        window.location.assign(res.url);
-      }
-    } catch (err) {
-      setErrorMsg(getApiErrorMessage(err, 'Google sign-in is currently unavailable.'));
       setIsLoading(false);
     }
   };
@@ -341,15 +150,9 @@ export default function LoginPage({
                 ? t.auth.welcome.heading
                 : mode === 'signup'
                   ? 'Create Citizen Account'
-                  : mode === 'verify-email'
-                    ? 'Verify Your Email'
-                    : mode === 'otp-login'
-                      ? 'Email OTP Sign In'
-                      : mode === 'forgot' || mode === 'reset'
-                        ? 'Password Recovery'
-                        : 'Citizen Sign In'}
+                  : 'Citizen Sign In'}
             </h2>
-            <p>Sign up or sign in securely with your email, password, or one-time verification code.</p>
+            <p>Sign up or sign in securely with your email address and password.</p>
           </div>
 
           {wakingNotice && <p className="field-hint" role="status">{wakingNotice}</p>}
@@ -368,29 +171,16 @@ export default function LoginPage({
                 </div>
                 <div className="auth-choice-card login">
                   <h3>{t.auth.welcome.loginCardTitle}</h3>
-                  <p>Sign in with your password or a 6-digit Email OTP.</p>
+                  <p>Sign in with your registered email address and password.</p>
                   <button type="button" className="auth-secondary-btn" onClick={() => switchMode('login')}>
                     {t.auth.welcome.loginButton}
                   </button>
                 </div>
               </div>
               <div className="auth-actions-row" style={{ marginTop: '14px', flexWrap: 'wrap' }}>
-                {capabilities.emailOtp && (
-                  <button type="button" className="auth-link-btn" onClick={() => switchMode('otp-login')}>
-                    Sign in with Email OTP
-                  </button>
-                )}
-                <button type="button" className="auth-link-btn" onClick={() => switchMode('forgot')}>
-                  Forgot Password?
-                </button>
                 <button type="button" className="auth-link-btn" onClick={handleGuestAccess} disabled={isLoading}>
                   Continue as Guest (Minor Complaints)
                 </button>
-                {capabilities.googleOAuth && (
-                  <button type="button" className="auth-secondary-btn" onClick={handleGoogleLogin} disabled={isLoading}>
-                    Continue with Google
-                  </button>
-                )}
               </div>
             </>
           )}
@@ -437,74 +227,6 @@ export default function LoginPage({
                 <button type="submit" className="primary-btn" disabled={isLoading}>
                   {isLoading ? 'Signing in...' : 'Sign In'}
                 </button>
-                {capabilities.emailOtp && (
-                  <button type="button" className="auth-link-btn" onClick={() => switchMode('otp-login')}>
-                    Use Email OTP instead
-                  </button>
-                )}
-                <button type="button" className="auth-link-btn" onClick={() => switchMode('forgot')}>
-                  Forgot Password?
-                </button>
-              </div>
-            </form>
-          )}
-
-          {mode === 'otp-login' && (
-            <form className="auth-form" onSubmit={otpChallenge ? handleVerifyLoginOtp : handleSendLoginOtp}>
-              <div className="form-group">
-                <label htmlFor="otpEmail">Registered Email Address</label>
-                <input
-                  id="otpEmail"
-                  type="email"
-                  autoComplete="email"
-                  value={otpEmail}
-                  onChange={(e) => setOtpEmail(e.target.value)}
-                  placeholder="name@example.com"
-                  required
-                />
-              </div>
-              {otpChallenge && (
-                <>
-                  <div className="form-group">
-                    <label htmlFor="otpCode">6-Digit Email OTP</label>
-                    <input
-                      id="otpCode"
-                      type="text"
-                      inputMode="numeric"
-                      pattern="[0-9]{6}"
-                      maxLength={6}
-                      value={otpCode}
-                      onChange={(e) => setOtpCode(e.target.value)}
-                      placeholder="Enter 6-digit code"
-                      required
-                    />
-                  </div>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '12px', fontSize: '0.9rem' }}>
-                    <input type="checkbox" checked={rememberMe} onChange={(e) => setRememberMe(e.target.checked)} />
-                    Remember this browser
-                  </label>
-                </>
-              )}
-              <div className="auth-actions-row">
-                {!otpChallenge ? (
-                  <button type="submit" className="primary-btn" disabled={isLoading}>
-                    {isLoading ? 'Sending OTP...' : 'Send OTP'}
-                  </button>
-                ) : (
-                  <>
-                    <button type="submit" className="primary-btn" disabled={isLoading}>
-                      {isLoading ? 'Verifying...' : 'Verify & Sign In'}
-                    </button>
-                    <button
-                      type="button"
-                      className="auth-secondary-btn"
-                      disabled={isLoading || cooldownSec > 0}
-                      onClick={handleSendLoginOtp}
-                    >
-                      {cooldownSec > 0 ? `Resend OTP (${cooldownSec}s)` : 'Resend OTP'}
-                    </button>
-                  </>
-                )}
               </div>
             </form>
           )}
@@ -524,7 +246,7 @@ export default function LoginPage({
                     required
                   />
                 </div>
-                <div className="form-group">
+                <div className="form-group form-group-full">
                   <label htmlFor="signupPassword">Password (12–128 chars)</label>
                   <input
                     id="signupPassword"
@@ -536,18 +258,6 @@ export default function LoginPage({
                     required
                   />
                 </div>
-                <div className="form-group">
-                  <label htmlFor="signupConfirmPassword">Confirm Password</label>
-                  <input
-                    id="signupConfirmPassword"
-                    type="password"
-                    autoComplete="new-password"
-                    value={signupForm.confirmPassword}
-                    onChange={(e) => setSignupForm({ ...signupForm, confirmPassword: e.target.value })}
-                    placeholder="Re-enter your password"
-                    required
-                  />
-                </div>
               </div>
               <div className="auth-actions-row">
                 <button type="submit" className="primary-btn" disabled={isLoading}>
@@ -555,97 +265,6 @@ export default function LoginPage({
                 </button>
                 <button type="button" className="auth-link-btn" onClick={() => switchMode('login')}>
                   Already have an account? Sign In
-                </button>
-              </div>
-            </form>
-          )}
-
-          {mode === 'verify-email' && pendingReg && (
-            <form className="auth-form" onSubmit={handleVerifyRegistrationEmail}>
-              <p className="field-hint">
-                Enter the 6-digit verification code sent to <strong>{pendingReg.maskedEmail}</strong>.
-              </p>
-              <div className="form-group">
-                <label htmlFor="verifyEmailOtp">Email Verification Code</label>
-                <input
-                  id="verifyEmailOtp"
-                  type="text"
-                  inputMode="numeric"
-                  pattern="[0-9]{6}"
-                  maxLength={6}
-                  value={verifyOtpCode}
-                  onChange={(e) => setVerifyOtpCode(e.target.value)}
-                  placeholder="6-digit OTP"
-                  required
-                />
-              </div>
-              <div className="auth-actions-row">
-                <button type="submit" className="primary-btn" disabled={isLoading}>
-                  {isLoading ? 'Verifying...' : 'Verify Email & Activate'}
-                </button>
-                <button
-                  type="button"
-                  className="auth-secondary-btn"
-                  disabled={isLoading || cooldownSec > 0}
-                  onClick={handleResendRegistrationEmail}
-                >
-                  {cooldownSec > 0 ? `Resend OTP (${cooldownSec}s)` : 'Resend OTP'}
-                </button>
-              </div>
-            </form>
-          )}
-
-          {mode === 'forgot' && (
-            <form className="auth-form" onSubmit={handleForgotSubmit}>
-              <div className="form-group">
-                <label htmlFor="forgotEmail">Account Email Address</label>
-                <input
-                  id="forgotEmail"
-                  type="email"
-                  value={forgotEmail}
-                  onChange={(e) => setForgotEmail(e.target.value)}
-                  placeholder="name@example.com"
-                  required
-                />
-              </div>
-              <div className="auth-actions-row">
-                <button type="submit" className="primary-btn" disabled={isLoading}>
-                  {isLoading ? 'Submitting...' : 'Request Recovery'}
-                </button>
-                <button type="button" className="auth-link-btn" onClick={() => switchMode('reset')}>
-                  Already have a reset token?
-                </button>
-              </div>
-            </form>
-          )}
-
-          {mode === 'reset' && (
-            <form className="auth-form" onSubmit={handleResetSubmit}>
-              <div className="form-group">
-                <label htmlFor="resetToken">Recovery Token</label>
-                <input
-                  id="resetToken"
-                  type="text"
-                  value={resetToken}
-                  onChange={(e) => setResetToken(e.target.value)}
-                  placeholder="Paste recovery token"
-                  required
-                />
-              </div>
-              <div className="form-group">
-                <label htmlFor="resetNewPassword">New Password (12–128 chars)</label>
-                <input
-                  id="resetNewPassword"
-                  type="password"
-                  value={resetNewPassword}
-                  onChange={(e) => setResetNewPassword(e.target.value)}
-                  placeholder="Enter new strong password"
-                  required
-                />
-              </div>
-              <div className="auth-actions-row">
-                <button type="submit" className="primary-btn" disabled={isLoading}>
-                  {isLoading ? 'Resetting...' : 'Reset Password'}
                 </button>
               </div>
             </form>

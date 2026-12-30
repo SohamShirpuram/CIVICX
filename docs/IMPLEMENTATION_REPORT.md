@@ -1,0 +1,19 @@
+# JANA SEVA 3.0 / GURU V3 — Implementation Report
+
+## Completed Changes
+1. **Direct Citizen Authentication (No OTP / No Google OAuth)**:
+   - Added Flyway migration [V19__citizen_direct_registration.sql](file:///c:/Projects/GURU/backend/src/main/resources/db/migration/V19__citizen_direct_registration.sql) updating `foundation.get_user_password_hash(varchar)` to allow login for `ACTIVE` accounts with unverified emails and legacy `PENDING_ACTIVATION` accounts without marking `verified_at`.
+   - Updated [AuthService.java](file:///c:/Projects/GURU/backend/src/main/java/com/janaseva/auth/rbac/AuthService.java) to activate citizen accounts immediately upon `registerCitizen(...)` (`DIRECT_REGISTRATION`), enforce unique emails across `ACTIVE` and `PENDING_ACTIVATION` accounts (`409 REGISTRATION_CONFLICT`), safely activate legacy `PENDING_ACTIVATION` accounts upon verified password ownership (`PASSWORD_LOGIN_ACTIVATED`) unless a conflicting `ACTIVE` account exists, and remove all Google OAuth and citizen OTP methods.
+   - Updated [AuthController.java](file:///c:/Projects/GURU/backend/src/main/java/com/janaseva/auth/rbac/AuthController.java), [Gateway.java](file:///c:/Projects/GURU/backend/src/main/java/com/janaseva/auth/security/Gateway.java), [FeatureFlags.java](file:///c:/Projects/GURU/backend/src/main/java/com/janaseva/common/FeatureFlags.java), [application.yml](file:///c:/Projects/GURU/backend/src/main/resources/application.yml), and [application-test.yml](file:///c:/Projects/GURU/backend/src/test/resources/application-test.yml) to remove/disable public OTP, password-forgot/reset, and Google OAuth endpoints and capability flags.
+   - Updated [Errors.java](file:///c:/Projects/GURU/backend/src/main/java/com/janaseva/Errors.java) to return `400 Bad Request` on `IllegalArgumentException` (invalid email/input validation).
+2. **Document Storage Security & Reliability Fixes**:
+   - [CitizenWorkflowController.java](file:///c:/Projects/GURU/backend/src/main/java/com/janaseva/api/CitizenWorkflowController.java): Enforced grievance ownership (`grievances.getOwned(resourceId, userId)`) before document upload; added `Content-Disposition: attachment` on download; updated `/citizen/profile` to return registered email even when `verified_at` is `NULL`.
+   - [OfficerWorkflowController.java](file:///c:/Projects/GURU/backend/src/main/java/com/janaseva/api/OfficerWorkflowController.java) & [OfficerComplaintService.java](file:///c:/Projects/GURU/backend/src/main/java/com/janaseva/grievance/OfficerComplaintService.java): Added `assertDocumentInOfficerScope(documentId, officerId)` so officers can only download documents for grievances within their assigned municipality and department, with `Content-Disposition: attachment`.
+   - [DocumentService.java](file:///c:/Projects/GURU/backend/src/main/java/com/janaseva/document/DocumentService.java): Added filename sanitization, extension-to-MIME validation, orphaned Supabase object deletion if PostgreSQL metadata insert fails, and `createSignedUrl(...)` with ownership/quarantine enforcement and audit logging.
+3. **Frontend Simplification**:
+   - Updated [citizenApi.js](file:///c:/Projects/GURU/frontend/src/api/citizenApi.js) and [LoginPage.jsx](file:///c:/Projects/GURU/frontend/src/components/LoginPage.jsx) to show only email + password registration/login and guest access, removing all OTP and Google OAuth UI/API calls.
+
+## Remaining Limitations
+- Production document uploads fail closed (`503 SCANNER_UNAVAILABLE`) while `CLAMAV_ENABLED=false` under the 512 MiB Render Free RAM limit.
+- Existing Google-only accounts (`external_identities` without `user_credentials`) are preserved and protected from takeover, but cannot sign in until provisioned via an admin-assisted recovery workflow.
+- Semantic vector search (`SEARCH_VECTOR_ENABLED=false`) and AI assessment (`GURU_AI_ENABLED=false`) remain disabled pending the GURU V3 AI model.

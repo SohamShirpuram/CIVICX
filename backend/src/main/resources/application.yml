@@ -51,12 +51,13 @@ jana:
     business-api-enabled: true
     ai-mode: DISABLED
     guru-ai-enabled: ${GURU_AI_ENABLED:false}
-    auth-email-otp-enabled: ${AUTH_EMAIL_OTP_ENABLED:true}
-    auth-google-enabled: ${AUTH_GOOGLE_ENABLED:true}
+    auth-email-otp-enabled: false
+    auth-google-enabled: false
     auth-sms-otp-enabled: ${AUTH_SMS_OTP_ENABLED:false}
     auth-whatsapp-otp-enabled: ${AUTH_WHATSAPP_OTP_ENABLED:false}
     auth-webauthn-enabled: ${AUTH_WEBAUTHN_ENABLED:false}
     outbox-enabled: true
     notifications-mock-enabled: false
+    document-upload-enabled: ${DOCUMENT_UPLOAD_ENABLED:false}
   search:
     vector-enabled: ${SEARCH_VECTOR_ENABLED:false}

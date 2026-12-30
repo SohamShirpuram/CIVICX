@@ -12,7 +12,8 @@ import jakarta.validation.ConstraintViolationException;
 class Errors {
     @ExceptionHandler({MethodArgumentNotValidException.class, ConstraintViolationException.class,
             HttpMessageNotReadableException.class, org.springframework.web.method.annotation.HandlerMethodValidationException.class,
-            org.springframework.web.bind.MissingServletRequestParameterException.class})
+            org.springframework.web.bind.MissingServletRequestParameterException.class,
+            IllegalArgumentException.class})
     void invalid(HttpServletResponse response) throws IOException {
         Gateway.error(response, 400);
     }

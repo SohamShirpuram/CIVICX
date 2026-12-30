@@ -6,9 +6,10 @@ jana:
     business-api-enabled: false
     ai-mode: MOCK
     guru-ai-enabled: true
-    auth-email-otp-enabled: true
-    auth-google-enabled: true
-    auth-sms-otp-enabled: true
-    auth-whatsapp-otp-enabled: true
+    auth-email-otp-enabled: false
+    auth-google-enabled: false
+    auth-sms-otp-enabled: false
+    auth-whatsapp-otp-enabled: false
     outbox-enabled: false
     notifications-mock-enabled: true
+    document-upload-enabled: true

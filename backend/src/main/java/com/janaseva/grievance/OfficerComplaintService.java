@@ -98,4 +98,19 @@ public class OfficerComplaintService {
             order by created_at asc
             """, String.class, grievanceId);
     }
+
+    public void assertDocumentInOfficerScope(UUID documentId, UUID officerUserId) {
+        Integer allowed = db.queryForObject("""
+            select count(*) from foundation.documents d
+            join foundation.grievances g on g.id = d.resource_id
+            join foundation.officer_assignments a on a.municipality_id = g.municipality_id
+                 and a.department_id = g.department_id
+            join foundation.officer_profiles o on o.id = a.officer_id
+            where d.id = ? and o.user_id = ? and g.soft_deleted = false
+            """, Integer.class, documentId, officerUserId);
+        if (allowed == null || allowed == 0) {
+            throw new BusinessException(HttpStatus.FORBIDDEN, "DOCUMENT_ACCESS_DENIED",
+                    "Document is outside officer jurisdiction");
+        }
+    }
 }

@@ -64,9 +64,6 @@ class FullAuthAndBusinessSecurityIT {
         r.add("spring.data.redis.host", cache::getHost);
         r.add("spring.data.redis.port", () -> cache.getMappedPort(6379));
         r.add("jana.features.business-api-enabled", () -> "true");
-        r.add("GOOGLE_CLIENT_ID", () -> "test-google-client");
-        r.add("GOOGLE_CLIENT_SECRET", () -> "test-google-secret");
-        r.add("jana.otp.mock-enabled", () -> "true");
     }
 
     @Autowired AuthService auth;
@@ -74,17 +71,14 @@ class FullAuthAndBusinessSecurityIT {
     @Autowired MfaService mfa;
     @Autowired MachineAuthService machineAuth;
     @Autowired HumanKeys humanKeys;
-    @Autowired MockOtpDeliveryAdapter mockOtp;
     @Autowired JdbcTemplate jdbc;
     @Autowired MockMvc mvc;
 
     @Test
     void citizenRegistrationLoginBruteForceResetAndSessions() throws Exception {
-        mockOtp.clear();
         String email = "citizen-" + UUID.randomUUID() + "@example.com";
         var reg = auth.registerCitizen(email, "StrongPass1234", "127.0.0.1", null);
-        String otp = mockOtp.sent().getLast().otp();
-        auth.verifyCitizenEmailAndActivate(reg.userId(), email, reg.otpChallengeId(), otp);
+        assertEquals("ACTIVE", reg.status());
 
         var pair = auth.loginCitizenPassword(email, "StrongPass1234", true, "Browser");
         assertNotNull(pair.access);
@@ -121,8 +115,8 @@ class FullAuthAndBusinessSecurityIT {
                 () -> auth.loginCitizenPassword(email, "ChangedPass1234", false, "Browser"));
         assertEquals(HttpStatus.TOO_MANY_REQUESTS, locked.status());
 
-        // Forgot & single-use reset revokes old session
-        String resetTok = auth.forgotPasswordEnumerationSafe(email);
+        // Single-use reset token revokes old session
+        String resetTok = passwords.createResetToken(reg.userId());
         assertNotNull(resetTok);
         assertNull(auth.forgotPasswordEnumerationSafe("nobody-" + UUID.randomUUID() + "@example.com"));
         passwords.consumeResetTokenAndSetPassword(resetTok, "NewStrongPass99", false);
@@ -189,42 +183,6 @@ class FullAuthAndBusinessSecurityIT {
         assertEquals(officerId, mfa.verifyPasskeyAssertion(officerId, assertChal, "https://localhost", credId, payload, sig.sign(), 1L));
         assertThrows(BusinessException.class,
                 () -> mfa.verifyPasskeyAssertion(officerId, assertChal, "https://localhost", credId, payload, new byte[] {1}, 2L));
-
-        // Google OAuth PKCE authorization-code flow mocked with MockRestServiceServer
-        String gUrl = auth.createGoogleAuthUrl();
-        assertTrue(gUrl.contains("code_challenge="));
-        assertTrue(gUrl.contains("nonce="));
-        String state = gUrl.split("state=")[1].split("&")[0];
-        String nonce = gUrl.split("nonce=")[1].split("&")[0];
-
-        var rsaGen = KeyPairGenerator.getInstance("RSA");
-        rsaGen.initialize(2048);
-        var gKp = rsaGen.generateKeyPair();
-        var idToken = new SignedJWT(new JWSHeader(JWSAlgorithm.RS256), new JWTClaimsSet.Builder()
-                .issuer("https://accounts.google.com")
-                .subject("google-sub-" + UUID.randomUUID())
-                .audience("test-google-client")
-                .claim("nonce", nonce)
-                .claim("email", "google-" + UUID.randomUUID() + "@example.com")
-                .claim("email_verified", true)
-                .issueTime(new Date())
-                .expirationTime(Date.from(Instant.now().plusSeconds(300)))
-                .build());
-        idToken.sign(new RSASSASigner((RSAPrivateKey) gKp.getPrivate()));
-
-        var field = AuthService.class.getDeclaredField("oauthClient");
-        field.setAccessible(true);
-        var builder = org.springframework.web.client.RestClient.builder();
-        var server = org.springframework.test.web.client.MockRestServiceServer.bindTo(builder).build();
-        field.set(org.springframework.test.util.AopTestUtils.getTargetObject(auth), builder.build());
-        server.expect(org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo("https://oauth2.googleapis.com/token"))
-                .andRespond(org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess(
-                        "{\"id_token\":\"" + idToken.serialize() + "\"}", MediaType.APPLICATION_JSON));
-
-        mvc.perform(get("/api/v1/auth/oauth/google/callback").param("code", "auth-code-123").param("state", state))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.accessToken").isNotEmpty());
-        server.verify();
 
         // GURU Machine Token issuance & isolation from HumanKeys
         UUID svcId = UUID.randomUUID();

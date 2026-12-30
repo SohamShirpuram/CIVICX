@@ -43,6 +43,7 @@ export default function RegisterPage({
   onStartNewComplaint,
   attachments = [],
   attachmentErrorKeys = [],
+  documentUploadEnabled = false,
   onAddAttachments,
   onRemoveAttachment,
   policyState = { status: 'loading', data: null, error: '' },
@@ -211,13 +212,23 @@ export default function RegisterPage({
             onChangeAnswer={onChangePolicyAnswer}
           />
 
-          <PhotoAttachment
-            labels={t.register.attachments}
-            attachments={attachments}
-            errorKeys={attachmentErrorKeys}
-            onAddFiles={onAddAttachments}
-            onRemoveFile={onRemoveAttachment}
-          />
+          {documentUploadEnabled ? (
+            <PhotoAttachment
+              labels={t.register.attachments}
+              attachments={attachments}
+              errorKeys={attachmentErrorKeys}
+              onAddFiles={onAddAttachments}
+              onRemoveFile={onRemoveAttachment}
+            />
+          ) : (
+            <div
+              className="field-hint"
+              role="status"
+              style={{ padding: '12px', border: '1px solid #cbd5e1', borderRadius: '8px', marginBottom: '12px' }}
+            >
+              Document attachments are temporarily unavailable. You can continue submitting your complaint without attachments.
+            </div>
+          )}
 
           {formErrorKey && (
             <p className="form-error-banner" role="alert">{t.register.validation[formErrorKey]}</p>
