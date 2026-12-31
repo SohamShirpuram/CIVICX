@@ -20,6 +20,7 @@ public class FeatureFlags {
     private boolean outboxEnabled = true;
     private boolean notificationsMockEnabled = false;
     private boolean documentUploadEnabled = false;
+    private boolean ocrEnabled = false;
 
     public boolean isBusinessApiEnabled() { return businessApiEnabled; }
     public void setBusinessApiEnabled(boolean businessApiEnabled) { this.businessApiEnabled = businessApiEnabled; }
@@ -61,4 +62,7 @@ public class FeatureFlags {
 
     public boolean isDocumentUploadEnabled() { return documentUploadEnabled; }
     public void setDocumentUploadEnabled(boolean documentUploadEnabled) { this.documentUploadEnabled = documentUploadEnabled; }
+
+    public boolean isOcrEnabled() { return ocrEnabled; }
+    public void setOcrEnabled(boolean ocrEnabled) { this.ocrEnabled = ocrEnabled; }
 }

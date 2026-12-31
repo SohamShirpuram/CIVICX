@@ -61,7 +61,7 @@ class FoundationIT {
         flyway.validate();
         var applied = java.util.Arrays.stream(flyway.info().applied())
                 .filter(m -> m.getScript().endsWith(".sql")).toList();
-        assertEquals(20, applied.size());
+        assertEquals(24, applied.size());
         assertEquals(-964167677, applied.getFirst().getChecksum());
         var checksum = applied.getLast().getChecksum();
         assertNotNull(checksum);

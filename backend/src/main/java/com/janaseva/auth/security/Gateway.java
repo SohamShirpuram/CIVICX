@@ -73,12 +73,18 @@ public class Gateway {
                             "/api/v1/auth/officer/activate",
                             "/api/v1/auth/mfa/totp/confirm-initial",
                             "/api/v1/auth/refresh",
-                            "/api/v1/auth/machine/token").permitAll()
+                            "/api/v1/auth/machine/token",
+                            "/api/v1/portal/contact",
+                            "/api/v1/ai/classify",
+                            "/api/v1/ai/dispatch").permitAll()
                     .requestMatchers(HttpMethod.GET,
                             "/api/v1/auth/csrf",
                             "/api/v1/auth/capabilities",
+                            "/api/v1/ai/capabilities",
                             "/api/v1/reference/**",
-                            "/api/v1/categories").permitAll()
+                            "/api/v1/categories",
+                            "/api/v1/applications/service-types",
+                            "/api/v1/portal/**").permitAll()
                     .requestMatchers("/api/v1/**").authenticated()
                     .anyRequest().denyAll()).build();
     }

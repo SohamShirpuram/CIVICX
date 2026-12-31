@@ -34,6 +34,17 @@ final class HumanKeys {
             };
             boolean prod = var.equals("JANA_PROD_KEYS");
             String dir = prod ? env.getRequiredProperty(var) : env.getProperty(var);
+            if ("dev".equals(profile) && (dir == null || dir.isBlank())) {
+                Path devDir = Path.of(System.getProperty("java.io.tmpdir"), "jana-dev-keys");
+                Files.createDirectories(devDir);
+                Path activeKey = devDir.resolve("active.pk8");
+                if (!Files.exists(activeKey)) {
+                    var kpg = KeyPairGenerator.getInstance("RSA");
+                    kpg.initialize(2048);
+                    Files.write(activeKey, kpg.generateKeyPair().getPrivate().getEncoded());
+                }
+                dir = devDir.toAbsolutePath().toString();
+            }
             String issuer = prod ? env.getRequiredProperty("JANA_JWT_ISSUER") : "https://" + profile + ".invalid";
             if (!issuer.matches("https://[a-zA-Z0-9.-]+") || prod && dir.isBlank())
                 throw new IllegalStateException("Invalid JWT configuration");

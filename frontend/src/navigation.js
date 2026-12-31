@@ -1,15 +1,44 @@
 export const ROUTES = {
   HOME: '/',
   CITIZEN: '/citizen',
+  CITIZEN_DASHBOARD: '/citizen/dashboard',
+  CITIZEN_LOGIN: '/citizen/login',
+  CITIZEN_REGISTER: '/citizen/register',
+  CITIZEN_COMPLAINTS: '/citizen/complaints',
+  CITIZEN_PROFILE: '/citizen/profile',
+  CITIZEN_SECURITY: '/citizen/security',
   LOGIN: '/login',
   PROFILE: '/profile',
   REGISTER: '/register',
+  COMPLAINTS_NEW: '/complaints/new',
+  COMPLAINTS_TRACK: '/complaints/track',
   TRACK: '/track',
   HISTORY: '/history',
   STAFF_ACTIVATE: '/staff/activate',
   STAFF_LOGIN: '/staff/login',
+  ADMIN_LOGIN: '/administration/login',
+  ADMIN_DASHBOARD: '/administration/dashboard',
+  OFFICER_DASHBOARD: '/officer/dashboard',
+  DEPT_HEAD_DASHBOARD: '/department-head/dashboard',
   OFFICER: '/officer',
-  ADMIN: '/admin'
+  ADMIN: '/admin',
+  COLLECTOR: '/collector',
+  ABOUT: '/about',
+  ABOUT_ADMIN: '/about/administration',
+  DEPARTMENTS: '/departments',
+  CITIZEN_SERVICES: '/citizen-services',
+  NOTICES: '/notices',
+  ACTS_RULES: '/acts-and-rules',
+  RTS: '/right-to-services',
+  RTI: '/right-to-information',
+  GIS: '/gis',
+  GIS_CITY: '/gis/city',
+  GIS_DISTRICT: '/gis/district',
+  CONTACT: '/contact',
+  FAQ: '/faq',
+  POLICIES: '/policies',
+  PRIVACY: '/privacy',
+  ACCESSIBILITY: '/accessibility'
 };
 
 export const STAFF_ROLES = new Set(['ROLE_OFFICER', 'ROLE_SUPERVISOR', 'ROLE_ADMIN']);
@@ -23,9 +52,10 @@ export function isCitizenRole(role) {
 }
 
 export function getPortalHomeForRole(role) {
-  if (isCitizenRole(role)) return ROUTES.CITIZEN;
-  if (role === 'ROLE_ADMIN') return ROUTES.OFFICER;
-  if (isStaffRole(role)) return ROUTES.OFFICER;
+  if (isCitizenRole(role)) return ROUTES.CITIZEN_DASHBOARD;
+  if (role === 'ROLE_COLLECTOR') return ROUTES.COLLECTOR;
+  if (role === 'ROLE_ADMIN') return ROUTES.ADMIN_DASHBOARD;
+  if (isStaffRole(role)) return ROUTES.OFFICER_DASHBOARD;
   return ROUTES.HOME;
 }
 
@@ -50,6 +80,8 @@ const VALID_SECTIONS = new Set(Object.values(HOME_SECTIONS));
 export function normalizePath(pathname) {
   if (!pathname || pathname === '/') return ROUTES.HOME;
   const trimmed = pathname.replace(/\/+$/, '');
+  if (trimmed.startsWith('/departments/') && trimmed.length > '/departments/'.length) return trimmed;
+  if (trimmed.startsWith('/notices/') && trimmed.length > '/notices/'.length) return trimmed;
   return VALID_ROUTES.has(trimmed) ? trimmed : ROUTES.HOME;
 }
 

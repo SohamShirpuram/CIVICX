@@ -59,5 +59,6 @@ jana:
     outbox-enabled: true
     notifications-mock-enabled: false
     document-upload-enabled: ${DOCUMENT_UPLOAD_ENABLED:false}
+    ocr-enabled: ${OCR_ENABLED:false}
   search:
     vector-enabled: ${SEARCH_VECTOR_ENABLED:false}

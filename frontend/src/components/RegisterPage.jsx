@@ -1,8 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import DepartmentSelect from './DepartmentSelect.jsx';
 import DynamicPolicyFields from './DynamicPolicyFields.jsx';
 import PhotoAttachment, { formatFileSize } from './PhotoAttachment.jsx';
-import { getApiErrorMessage, transcribeAudio } from '../api/citizenApi.js';
+import { classifyComplaintWithGuru, fetchAiCapabilities, getApiErrorMessage, transcribeAudio } from '../api/citizenApi.js';
 import {
   formatPolicyAnswerDisplay,
   getApplicablePolicyFields,
@@ -62,6 +62,44 @@ export default function RegisterPage({
 }) {
   const [sttError, setSttError] = useState('');
   const [isTranscribing, setIsTranscribing] = useState(false);
+  const [guruAiState, setGuruAiState] = useState({ status: 'idle', result: null, error: '' });
+  const [aiCapabilities, setAiCapabilities] = useState({ guruAiEnabled: false, chatbotEnabled: false, voiceEnabled: false });
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchAiCapabilities({ signal: controller.signal })
+      .then((caps) => {
+        if (!controller.signal.aborted && caps) {
+          setAiCapabilities(caps);
+        }
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, []);
+
+  const handleAnalyseWithGuru = async () => {
+    const text = (formData.description || '').trim();
+    if (!text) {
+      setGuruAiState({
+        status: 'error',
+        result: null,
+        error: 'Please enter your complaint description before running GURU AI analysis.'
+      });
+      return;
+    }
+    if (guruAiState.status === 'loading') return;
+    setGuruAiState({ status: 'loading', result: null, error: '' });
+    try {
+      const data = await classifyComplaintWithGuru(text);
+      setGuruAiState({ status: 'success', result: data, error: '' });
+    } catch (err) {
+      setGuruAiState({
+        status: 'error',
+        result: null,
+        error: getApiErrorMessage(err, 'GURU AI classification failed. Please retry.')
+      });
+    }
+  };
 
   const isCitizen = authSession?.role === 'ROLE_CITIZEN';
   const duplicateCandidates = draftState?.duplicateCandidates || [];
@@ -237,9 +275,88 @@ export default function RegisterPage({
             <p className="form-error-banner" role="alert">{apiErrorMsg}</p>
           )}
 
-          <button type="button" className="primary-btn" onClick={handleReview} disabled={isSubmitting}>
-            {isSubmitting ? 'Saving Draft...' : t.register.submitButton}
-          </button>
+          <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'center' }}>
+            <button type="button" className="primary-btn" onClick={handleReview} disabled={isSubmitting}>
+              {isSubmitting ? 'Saving Draft...' : t.register.submitButton}
+            </button>
+            {aiCapabilities.guruAiEnabled ? (
+              <button
+                type="button"
+                className="auth-secondary-btn"
+                onClick={handleAnalyseWithGuru}
+                disabled={guruAiState.status === 'loading'}
+              >
+                {guruAiState.status === 'loading' ? 'GURU AI is analysing your complaint...' : 'Analyse with GURU AI'}
+              </button>
+            ) : (
+              <span className="field-hint">
+                GURU AI classification is currently disabled; manual complaint submission is active.
+              </span>
+            )}
+          </div>
+
+          {guruAiState.status === 'loading' && (
+            <div className="field-hint" role="status" style={{ marginTop: '12px', padding: '12px', border: '1px solid #cbd5e1', borderRadius: '8px' }}>
+              GURU AI is analysing your complaint...
+            </div>
+          )}
+
+          {guruAiState.status === 'error' && (
+            <div className="form-error-banner" role="alert" style={{ marginTop: '12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+              <span>{guruAiState.error}</span>
+              <button type="button" className="auth-secondary-btn" onClick={handleAnalyseWithGuru}>
+                Retry
+              </button>
+            </div>
+          )}
+
+          {guruAiState.status === 'success' && guruAiState.result && (
+            <div className="review-panel" style={{ marginTop: '14px' }} role="region" aria-label="GURU AI Classification Result">
+              <h3 style={{ marginTop: 0 }}>GURU AI Classification</h3>
+              <p style={{ marginBottom: '8px', fontSize: '0.9rem' }}>
+                AI analysis completed successfully ({guruAiState.result.spaceUrl || 'Vidhit10/guru-jana-seva-api'}).
+              </p>
+              {guruAiState.result.classification && typeof guruAiState.result.classification === 'object' && !Array.isArray(guruAiState.result.classification) ? (
+                <div className="review-details">
+                  {Object.entries(guruAiState.result.classification).map(([key, val]) => (
+                    <p key={key}>
+                      <strong>{key.replaceAll('_', ' ')}:</strong>{' '}
+                      {typeof val === 'object' && val !== null ? JSON.stringify(val) : String(val)}
+                    </p>
+                  ))}
+                </div>
+              ) : (
+                <pre style={{ whiteSpace: 'pre-wrap', margin: 0 }}>
+                  {typeof guruAiState.result.classification === 'string'
+                    ? guruAiState.result.classification
+                    : JSON.stringify(guruAiState.result.classification, null, 2)}
+                </pre>
+              )}
+              {guruAiState.result.mappedRecommendation?.departmentCode && (
+                <div style={{ marginTop: '10px', display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                  <span>
+                    <strong>Verified Department Match:</strong>{' '}
+                    {guruAiState.result.mappedRecommendation.departmentName || guruAiState.result.mappedRecommendation.departmentCode}
+                    {guruAiState.result.mappedRecommendation.severity ? ` (${guruAiState.result.mappedRecommendation.severity})` : ''}
+                  </span>
+                  <button
+                    type="button"
+                    className="auth-secondary-btn"
+                    onClick={() => {
+                      const rec = guruAiState.result.mappedRecommendation;
+                      setFormData((prev) => ({
+                        ...prev,
+                        category: rec.departmentCode || prev.category,
+                        subCategory: rec.categoryCode || prev.subCategory
+                      }));
+                    }}
+                  >
+                    Apply Verified Suggestion
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
         </form>
 
         {showReview && (

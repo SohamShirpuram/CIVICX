@@ -118,6 +118,54 @@ export async function resolveIncidentGroup(groupId, payload) {
   });
 }
 
+export async function fetchOfficerApplications({ municipalityId, signal } = {}) {
+  return request(`/api/v1/officer/applications?municipalityId=${encodeURIComponent(municipalityId)}`, {
+    method: 'GET',
+    signal
+  });
+}
+
+export async function decideOfficerApplication(applicationId, { decision, reason }) {
+  return request(`/api/v1/officer/applications/${encodeURIComponent(applicationId)}/decision`, {
+    method: 'POST',
+    json: { decision, reason }
+  });
+}
+
+// --- Unified Multi-Department Portal APIs (Officer, Admin, Collector) ---
+
+export async function fetchOfficerDashboard({ signal } = {}) {
+  return request('/api/v1/officer/dashboard', { method: 'GET', signal });
+}
+
+export async function fetchAdminDashboard({ range = '30d', signal } = {}) {
+  return request(`/api/v1/admin/dashboard?range=${encodeURIComponent(range)}`, { method: 'GET', signal });
+}
+
+export async function fetchAdminDepartments({ signal } = {}) {
+  return request('/api/v1/admin/departments', { method: 'GET', signal });
+}
+
+export async function createAdminDepartment({ code, name, description = '' }) {
+  return request('/api/v1/admin/departments', { method: 'POST', json: { code, name, description } });
+}
+
+export async function toggleAdminDepartmentStatus(id, active) {
+  return request(`/api/v1/admin/departments/${encodeURIComponent(id)}/status`, { method: 'PATCH', json: { active } });
+}
+
+export async function fetchAdminOfficers({ signal } = {}) {
+  return request('/api/v1/admin/officers', { method: 'GET', signal });
+}
+
+export async function fetchCollectorDashboard({ signal } = {}) {
+  return request('/api/v1/collector/dashboard', { method: 'GET', signal });
+}
+
+export async function fetchCollectorEscalations({ signal } = {}) {
+  return request('/api/v1/collector/escalations', { method: 'GET', signal });
+}
+
 export async function fetchSlaAlerts({ signal } = {}) {
   return request('/api/v1/officer/sla/alerts', { method: 'GET', signal });
 }
@@ -244,4 +292,58 @@ export async function searchHistoricalRagCases(payload, { signal } = {}) {
 
 export async function fetchObservabilityStatus({ signal } = {}) {
   return request('/api/v1/admin/ai/observability/status', { method: 'GET', signal });
+}
+
+// --- HackFusion 4.0 Extension APIs ---
+
+export async function createPolicyDraft({ versionLabel, rulesJson = '{}', migrationRulesJson = '{}', reason = '' }) {
+  return request('/api/v1/admin/policies/draft', {
+    method: 'POST',
+    json: { versionLabel, rulesJson, migrationRulesJson, reason }
+  });
+}
+
+export async function transitionPolicySnapshot(id, targetStatus) {
+  return request(`/api/v1/admin/policies/${encodeURIComponent(id)}/transition`, {
+    method: 'POST',
+    json: { targetStatus }
+  });
+}
+
+export async function fetchOfficerHotspots({ minReports = 2, windowDays = 180, signal } = {}) {
+  return request(`/api/v1/officer/hotspots?minReports=${minReports}&windowDays=${windowDays}`, {
+    method: 'GET',
+    signal
+  });
+}
+
+export async function fetchSlaEscalations({ signal } = {}) {
+  return request('/api/v1/officer/sla/escalations', { method: 'GET', signal });
+}
+
+export async function acknowledgeSlaEscalation(grievanceId, level = 2) {
+  return request(`/api/v1/officer/sla/escalations/${encodeURIComponent(grievanceId)}/acknowledge?level=${level}`, {
+    method: 'POST'
+  });
+}
+
+export async function createWorkOrder({ grievanceId, departmentId, severity = 'MODERATE' }) {
+  return request('/api/v1/officer/work-orders', {
+    method: 'POST',
+    json: { grievanceId, departmentId, severity }
+  });
+}
+
+export async function addWorkOrderDependency({ workOrderId, dependsOnWorkOrderId }) {
+  return request('/api/v1/officer/work-orders/dependencies', {
+    method: 'POST',
+    json: { workOrderId, dependsOnWorkOrderId }
+  });
+}
+
+export async function requestWorkOrderTransfer(workOrderId, { toDepartmentId, reason }) {
+  return request(`/api/v1/officer/work-orders/${encodeURIComponent(workOrderId)}/transfer`, {
+    method: 'POST',
+    json: { toDepartmentId, reason }
+  });
 }

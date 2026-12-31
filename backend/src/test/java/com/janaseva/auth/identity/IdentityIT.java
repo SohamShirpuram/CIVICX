@@ -94,10 +94,10 @@ class IdentityIT {
 
     @Test void upgradeAndMetadata(@Autowired Flyway flyway) {
         flyway.validate();
-        assertEquals("20", flyway.info().current().getVersion().toString());
+        assertEquals("24", flyway.info().current().getVersion().toString());
         assertEquals(0, flyway.migrate().migrationsExecuted);
-        assertEquals(65, count("information_schema.tables where table_schema='foundation' and table_name <> 'flyway_schema_history'"));
-        assertEquals(65, count("information_schema.columns where table_schema='foundation' and column_name='id' and data_type='uuid'"));
+        assertEquals(78, count("information_schema.tables where table_schema='foundation' and table_name <> 'flyway_schema_history'"));
+        assertEquals(78, count("information_schema.columns where table_schema='foundation' and column_name='id' and data_type='uuid'"));
         assertEquals(0, count("information_schema.referential_constraints where constraint_schema='foundation' and delete_rule <> 'RESTRICT'"));
         assertEquals(1, count("pg_indexes where schemaname='foundation' and indexname='verified_identifier'"));
     }
@@ -217,7 +217,7 @@ class IdentityIT {
     }
 
     @Test void permissions() {
-        assertEquals(7,count("roles"));
+        assertEquals(8,count("roles"));
         for (String code : List.of("GUEST","GURU_SERVICE","COLLECTOR","AI_OPERATOR","AI_REVIEWER"))
             reject("roles(code,scope) values (?,'GLOBAL')",code);
         reject("roles(code,scope) values ('OFFICER','SECTION')");

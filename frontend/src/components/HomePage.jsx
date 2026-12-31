@@ -3,6 +3,37 @@ import { getCatalogUiText, getLocalizedLabel } from '../api/referenceDepartments
 import { HOME_SECTIONS, ROUTES } from '../navigation.js';
 import PortalServiceIcon from './PortalServiceIcon.jsx';
 
+const STATE_LEADERSHIP = [
+  {
+    id: 'governor',
+    name: 'Shri. Jishnu Varma',
+    roleLine1: 'Hon. Governor,',
+    roleLine2: 'Government of Maharashtra',
+    imageSrc: '/images/leadership/governor-jishnu-varma.jpg'
+  },
+  {
+    id: 'chief-minister',
+    name: 'Shri. Devendra Fadnavis',
+    roleLine1: 'Hon. Chief Minister,',
+    roleLine2: 'Government of Maharashtra',
+    imageSrc: '/images/leadership/cm-devendra-fadnavis.jpg'
+  },
+  {
+    id: 'deputy-cm-shinde',
+    name: 'Shri. Eknath Shinde',
+    roleLine1: 'Hon. Deputy Chief Minister,',
+    roleLine2: 'Government of Maharashtra',
+    imageSrc: '/images/leadership/dcm-eknath-shinde.jpg'
+  },
+  {
+    id: 'deputy-cm-pawar',
+    name: 'Smt. Sunetra Pawar',
+    roleLine1: 'Hon. Deputy Chief Minister,',
+    roleLine2: 'Government of Maharashtra',
+    imageSrc: '/images/leadership/dcm-sunetra-pawar.jpg'
+  }
+];
+
 export default function HomePage({
   t,
   pt,
@@ -95,6 +126,30 @@ export default function HomePage({
 
   return (
     <div className="nwcmc-home">
+      {/* 0. Official State Leadership Section */}
+      <section className="nwcmc-state-leadership" aria-label="Official Leadership, Government of Maharashtra">
+        <div className="nwcmc-container">
+          <div className="nwcmc-state-leadership-grid">
+            {STATE_LEADERSHIP.map((leader) => (
+              <article key={leader.id} className="nwcmc-state-leader-card">
+                <div className="nwcmc-state-leader-avatar">
+                  <img
+                    src={leader.imageSrc}
+                    alt={`${leader.name}, ${leader.roleLine1} ${leader.roleLine2}`}
+                    loading="eager"
+                  />
+                </div>
+                <h2 className="nwcmc-state-leader-name">{leader.name}</h2>
+                <p className="nwcmc-state-leader-role">
+                  <span>{leader.roleLine1}</span>
+                  <span>{leader.roleLine2}</span>
+                </p>
+              </article>
+            ))}
+          </div>
+        </div>
+      </section>
+
       {/* 1. Full-Width Hero with Original NWCMC Building Photo as Background */}
       <section className="nwcmc-hero" id="home" aria-label={pt.hero.title}>
         <div className="nwcmc-hero-overlay" aria-hidden="true" />

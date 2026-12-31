@@ -19,31 +19,60 @@ export default function ConnectivityBanner({ language = 'English' }) {
   const [isOnline, setIsOnline] = useState(() =>
     typeof navigator !== 'undefined' ? navigator.onLine !== false : true
   );
+  const [isSlow, setIsSlow] = useState(false);
   const [showReconnected, setShowReconnected] = useState(false);
 
   useEffect(() => {
     if (typeof window === 'undefined') return undefined;
     let timer = null;
+    let cancelled = false;
+    const probeHealth = async () => {
+      const start = performance.now();
+      const ctrl = new AbortController();
+      const timeoutId = window.setTimeout(() => ctrl.abort(), 5000);
+      try {
+        const res = await fetch('/actuator/health', { method: 'GET', cache: 'no-store', signal: ctrl.signal });
+        window.clearTimeout(timeoutId);
+        if (cancelled) return;
+        const rtt = performance.now() - start;
+        if (!res.ok) {
+          setIsOnline(false);
+        } else {
+          setIsOnline(true);
+          setIsSlow(rtt > 1500);
+        }
+      } catch {
+        window.clearTimeout(timeoutId);
+        if (!cancelled) {
+          setIsOnline(false);
+        }
+      }
+    };
     const handleOffline = () => {
       if (timer) window.clearTimeout(timer);
       setShowReconnected(false);
+      setIsSlow(false);
       setIsOnline(false);
     };
     const handleOnline = () => {
       setIsOnline(true);
       setShowReconnected(true);
+      probeHealth();
       timer = window.setTimeout(() => setShowReconnected(false), 4000);
     };
     window.addEventListener('offline', handleOffline);
     window.addEventListener('online', handleOnline);
+    const probeInterval = window.setInterval(probeHealth, 60000);
     return () => {
+      cancelled = true;
       if (timer) window.clearTimeout(timer);
+      window.clearInterval(probeInterval);
       window.removeEventListener('offline', handleOffline);
       window.removeEventListener('online', handleOnline);
     };
   }, []);
 
-  if (isOnline && !showReconnected) return null;
+  if (isOnline && !showReconnected && !isSlow) return null;
 
   const langKey = language === 'Hindi' ? 'hi' : language === 'Marathi' ? 'mr' : 'en';
   const text = MESSAGES[langKey];
@@ -54,7 +83,11 @@ export default function ConnectivityBanner({ language = 'English' }) {
       role={isOnline ? 'status' : 'alert'}
       aria-live="polite"
     >
-      {isOnline ? text.reconnected : text.offline}
+      {!isOnline
+        ? text.offline
+        : isSlow
+          ? 'Slow connection detected. Your complaint is saved locally if submission is interrupted.'
+          : text.reconnected}
     </div>
   );
 }

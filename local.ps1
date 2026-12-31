@@ -14,4 +14,7 @@ foreach($line in Get-Content .env){
     } else {throw 'Expected local alphanumeric settings only'}
 }
 $env:SPRING_PROFILES_ACTIVE='dev'
+if (-not $env:JANA_DEV_KEYS) {
+    $env:JANA_DEV_KEYS = Join-Path $PSScriptRoot 'backend\.local\dev-keys'
+}
 

@@ -4592,3 +4592,15 @@ button {
     width: 100%;
   }
 }
+
+
+@keyframes ticker-scroll {
+  0% { transform: translateX(0); }
+  100% { transform: translateX(-50%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .notice-ticker-bar * {
+    animation: none !important;
+  }
+}

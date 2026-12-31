@@ -122,7 +122,7 @@ class SessionIT {
 
     @Test @Order(1) @DirtiesContext void beforeRestart(@Autowired Flyway flyway) {
         flyway.validate();
-        assertEquals("20",flyway.info().current().getVersion().toString());
+        assertEquals("24",flyway.info().current().getVersion().toString());
         previous=open(user,true);
         previousUser=user;
         advance(870);

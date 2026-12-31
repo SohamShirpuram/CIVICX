@@ -274,6 +274,75 @@ export async function fetchComplaintAttachmentBlob(documentId, { signal } = {}) 
   );
 }
 
+// --- Pipeline B: Municipal Document Applications & OCR Verification ---
+
+export async function fetchApplicationServiceTypes({ municipalityId, signal } = {}) {
+  const qs = municipalityId ? `?municipalityId=${encodeURIComponent(municipalityId)}` : '';
+  return request(`/api/v1/applications/service-types${qs}`, { method: 'GET', signal });
+}
+
+export async function createMunicipalApplication({ municipalityId, serviceTypeId, formData = '{}' }) {
+  return request('/api/v1/applications', {
+    method: 'POST',
+    json: { municipalityId, serviceTypeId, formData: typeof formData === 'string' ? formData : JSON.stringify(formData) }
+  });
+}
+
+export async function fetchCitizenApplications({ signal } = {}) {
+  return request('/api/v1/applications', { method: 'GET', signal });
+}
+
+export async function fetchCitizenApplicationDetail(applicationId, { signal } = {}) {
+  return request(`/api/v1/applications/${encodeURIComponent(applicationId)}`, { method: 'GET', signal });
+}
+
+export async function uploadApplicationDocument(applicationId, file, documentType = 'IDENTITY_PROOF') {
+  const body = new FormData();
+  body.append('file', file);
+  return request(
+    `/api/v1/applications/${encodeURIComponent(applicationId)}/documents?documentType=${encodeURIComponent(documentType)}`,
+    { method: 'POST', body }
+  );
+}
+
+export async function verifyApplicationDocuments(applicationId) {
+  return request(`/api/v1/applications/${encodeURIComponent(applicationId)}/verify-documents`, {
+    method: 'POST'
+  });
+}
+
+export async function fetchAiCapabilities({ signal } = {}) {
+  return request('/api/v1/ai/capabilities', { method: 'GET', signal });
+}
+
+export async function classifyComplaintWithGuru(complaint) {
+  return request('/api/v1/ai/classify', {
+    method: 'POST',
+    json: { complaint }
+  });
+}
+
+export async function dispatchGuruAiTask(task, complaint) {
+  return request('/api/v1/ai/dispatch', {
+    method: 'POST',
+    json: { task, complaint }
+  });
+}
+
+export async function submitIdempotentGrievance(payload) {
+  return request('/api/v1/citizen/grievances/idempotent', {
+    method: 'POST',
+    json: payload
+  });
+}
+
+export async function submitCitizenResolutionVerdict(grievanceId, { satisfied, disputeReason = '' }) {
+  return request(`/api/v1/citizen/grievances/${encodeURIComponent(grievanceId)}/verdict`, {
+    method: 'POST',
+    json: { satisfied, disputeReason }
+  });
+}
+
 export async function submitComplaintFeedback() {
   throw new ApiError('unsupported', 501, {
     code: 'UNSUPPORTED_IN_V3',

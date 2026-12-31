@@ -21,11 +21,22 @@ import StaffActivatePage from './StaffActivatePage.jsx';
 import StaffLoginPage from './StaffLoginPage.jsx';
 import OfficerPortalPage from './OfficerPortalPage.jsx';
 import AdminPortalPage from './AdminPortalPage.jsx';
+import CollectorPortalPage from './CollectorPortalPage.jsx';
 import ChatbotWidget from './ChatbotWidget.jsx';
 import ConnectivityBanner from './ConnectivityBanner.jsx';
 import FloatingPortalTools from './FloatingPortalTools.jsx';
 import MunicipalBrand from './MunicipalBrand.jsx';
 import PortalServiceIcon from './PortalServiceIcon.jsx';
+import NoticeTicker from './NoticeTicker.jsx';
+import GisPortalPage from './GisPortalPage.jsx';
+import {
+  ContactUsPage,
+  DepartmentDetailPage,
+  DepartmentsDirectoryPage,
+  NoticesPage,
+  StaticInfoPage
+} from './PortalPages.jsx';
+import { fetchPublicNotices } from '../api/portalApi.js';
 import { getHomepagePortalText } from '../i18n/homepagePortalText.js';
 import {
   confirmDraft,
@@ -158,6 +169,7 @@ export default function Dashboard({ initialPath }) {
   const [departmentCatalog, setDepartmentCatalog] = useState([]);
   const [referenceMunicipalities, setReferenceMunicipalities] = useState([]);
   const [referenceWards, setReferenceWards] = useState([]);
+  const [publicNotices, setPublicNotices] = useState([]);
   const [catalogStatus, setCatalogStatus] = useState('loading');
   const [catalogRetryCount, setCatalogRetryCount] = useState(0);
 
@@ -446,11 +458,16 @@ export default function Dashboard({ initialPath }) {
   );
 
   useEffect(() => {
-    if (!authSession?.authenticated) {
-      setDepartmentCatalog([]);
-      setCatalogStatus('idle');
-      return;
-    }
+    const controller = new AbortController();
+    fetchPublicNotices({ signal: controller.signal }).then((notices) => {
+      if (!controller.signal.aborted && Array.isArray(notices)) {
+        setPublicNotices(notices);
+      }
+    }).catch(() => {});
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
     const controller = new AbortController();
     setCatalogStatus('loading');
 
@@ -1186,26 +1203,23 @@ export default function Dashboard({ initialPath }) {
   }, []);
 
   const navItems = [
-    { label: pt.nav.home, path: ROUTES.CITIZEN, section: '' },
-    { label: pt.nav.about, path: ROUTES.CITIZEN, section: HOME_SECTIONS.ABOUT },
-    { label: pt.nav.departments, path: ROUTES.CITIZEN, section: HOME_SECTIONS.DEPARTMENTS },
-    { label: pt.nav.rules, path: ROUTES.CITIZEN, section: HOME_SECTIONS.RULES },
-    { label: pt.nav.services, path: ROUTES.CITIZEN, section: HOME_SECTIONS.SERVICES },
-    { label: pt.nav.rti, path: ROUTES.CITIZEN, section: HOME_SECTIONS.RTI },
-    { label: pt.nav.charter, path: ROUTES.CITIZEN, section: HOME_SECTIONS.CHARTER },
-    { label: pt.nav.notices, path: ROUTES.CITIZEN, section: HOME_SECTIONS.NOTICES },
-    { label: pt.nav.tenders, path: ROUTES.CITIZEN, section: HOME_SECTIONS.TENDERS },
-    { label: pt.nav.contact, path: ROUTES.CITIZEN, section: HOME_SECTIONS.CONTACT }
+    { label: pt.nav.home, path: ROUTES.HOME, section: '' },
+    { label: pt.nav.about, path: ROUTES.ABOUT, section: '' },
+    { label: pt.nav.departments, path: ROUTES.DEPARTMENTS, section: '' },
+    { label: pt.nav.services, path: ROUTES.CITIZEN_SERVICES, section: '' },
+    { label: pt.nav.rules, path: ROUTES.ACTS_RULES, section: '' },
+    { label: pt.nav.charter, path: ROUTES.RTS, section: '' },
+    { label: pt.nav.rti, path: ROUTES.RTI, section: '' },
+    { label: pt.nav.notices, path: ROUTES.NOTICES, section: '' },
+    { label: 'GIS', path: ROUTES.GIS, section: '' },
+    { label: pt.nav.contact, path: ROUTES.CONTACT, section: '' }
   ];
 
   const isNavItemActive = (item) => {
-    if (item.section) {
-      return currentPath === ROUTES.CITIZEN && scrollTarget?.id === item.section;
+    if (item.path === ROUTES.HOME) {
+      return currentPath === ROUTES.HOME || currentPath === ROUTES.CITIZEN;
     }
-    if (item.path === ROUTES.CITIZEN) {
-      return currentPath === ROUTES.CITIZEN && !scrollTarget?.id;
-    }
-    return currentPath === item.path;
+    return currentPath === item.path || currentPath.startsWith(`${item.path}/`);
   };
 
   const isCitizenOnlyRoute = [
@@ -1478,15 +1492,31 @@ export default function Dashboard({ initialPath }) {
               </div>
             )}
 
+            <a
+              href={ROUTES.GIS}
+              className={`header-login-btn${currentPath.startsWith(ROUTES.GIS) ? ' active' : ''}`}
+              onClick={(event) => handleNavClick(event, ROUTES.GIS)}
+            >
+              City GIS
+            </a>
             {!authSession.authenticated && (
-              <a
-                href={ROUTES.LOGIN}
-                className={`header-login-btn${currentPath === ROUTES.LOGIN ? ' active' : ''}`}
-                aria-current={currentPath === ROUTES.LOGIN ? 'page' : undefined}
-                onClick={(event) => handleNavClick(event, ROUTES.LOGIN)}
-              >
-                {t.header.account.loginButton}
-              </a>
+              <>
+                <a
+                  href={ROUTES.CITIZEN_LOGIN}
+                  className={`header-login-btn${(currentPath === ROUTES.LOGIN || currentPath === ROUTES.CITIZEN_LOGIN) ? ' active' : ''}`}
+                  aria-current={(currentPath === ROUTES.LOGIN || currentPath === ROUTES.CITIZEN_LOGIN) ? 'page' : undefined}
+                  onClick={(event) => handleNavClick(event, ROUTES.CITIZEN_LOGIN)}
+                >
+                  Citizen Login
+                </a>
+                <a
+                  href={ROUTES.ADMIN_LOGIN}
+                  className={`header-login-btn${(currentPath === ROUTES.STAFF_LOGIN || currentPath === ROUTES.ADMIN_LOGIN) ? ' active' : ''}`}
+                  onClick={(event) => handleNavClick(event, ROUTES.ADMIN_LOGIN)}
+                >
+                  Administration Login
+                </a>
+              </>
             )}
 
             <div className="account-menu-wrapper" ref={accountMenuRef}>
@@ -1654,6 +1684,8 @@ export default function Dashboard({ initialPath }) {
         )}
       </header>
 
+      <NoticeTicker notices={publicNotices} language={language} onNavigate={handleNavClick} />
+
       <ConnectivityBanner language={language} />
 
       <main className="portal-main" id="main-content" tabIndex={-1}>
@@ -1681,7 +1713,7 @@ export default function Dashboard({ initialPath }) {
           </section>
         ) : (
         <>
-        {(currentPath === ROUTES.HOME || currentPath === ROUTES.CITIZEN) && (
+        {(currentPath === ROUTES.HOME || currentPath === ROUTES.CITIZEN || currentPath === ROUTES.CITIZEN_DASHBOARD) && (
           <HomePage
             t={t}
             pt={pt}
@@ -1702,7 +1734,7 @@ export default function Dashboard({ initialPath }) {
           />
         )}
 
-        {currentPath === ROUTES.LOGIN && (
+        {(currentPath === ROUTES.LOGIN || currentPath === ROUTES.CITIZEN_LOGIN || currentPath === ROUTES.CITIZEN_REGISTER) && (
           <LoginPage
             t={t}
             language={language}
@@ -1720,7 +1752,7 @@ export default function Dashboard({ initialPath }) {
           />
         )}
 
-        {currentPath === ROUTES.PROFILE && (
+        {(currentPath === ROUTES.PROFILE || currentPath === ROUTES.CITIZEN_PROFILE || currentPath === ROUTES.CITIZEN_SECURITY) && (
           <ProfilePage
             t={t}
             language={language}
@@ -1731,7 +1763,7 @@ export default function Dashboard({ initialPath }) {
           />
         )}
 
-        {currentPath === ROUTES.REGISTER && (
+        {(currentPath === ROUTES.REGISTER || currentPath === ROUTES.COMPLAINTS_NEW) && (
           <RegisterPage
             t={t}
             language={language}
@@ -1788,7 +1820,7 @@ export default function Dashboard({ initialPath }) {
           />
         )}
 
-        {currentPath === ROUTES.TRACK && (
+        {(currentPath === ROUTES.TRACK || currentPath === ROUTES.COMPLAINTS_TRACK) && (
           <TrackPage
             t={t}
             language={language}
@@ -1805,7 +1837,7 @@ export default function Dashboard({ initialPath }) {
           />
         )}
 
-        {currentPath === ROUTES.HISTORY && (
+        {(currentPath === ROUTES.HISTORY || currentPath === ROUTES.CITIZEN_COMPLAINTS) && (
           <HistoryPage
             t={t}
             authSession={authSession}
@@ -1818,22 +1850,128 @@ export default function Dashboard({ initialPath }) {
           <StaffActivatePage onNavigate={handleNavClick} />
         )}
 
-        {currentPath === ROUTES.STAFF_LOGIN && (
+        {(currentPath === ROUTES.STAFF_LOGIN || currentPath === ROUTES.ADMIN_LOGIN) && (
           <StaffLoginPage
             onLoginSuccess={async (res) => {
               await refreshSession();
-              navigateTo(res?.role === 'ROLE_ADMIN' ? ROUTES.ADMIN : ROUTES.OFFICER);
+              navigateTo(res?.role === 'ROLE_ADMIN' ? ROUTES.ADMIN_DASHBOARD : ROUTES.OFFICER_DASHBOARD);
             }}
             onNavigate={handleNavClick}
           />
         )}
 
-        {currentPath === ROUTES.OFFICER && (
+        {(currentPath === ROUTES.OFFICER || currentPath === ROUTES.OFFICER_DASHBOARD || currentPath === ROUTES.DEPT_HEAD_DASHBOARD) && (
           <OfficerPortalPage authSession={authSession} onNavigate={handleNavClick} />
         )}
 
-        {currentPath === ROUTES.ADMIN && (
+        {(currentPath === ROUTES.ADMIN || currentPath === ROUTES.ADMIN_DASHBOARD) && (
           <AdminPortalPage authSession={authSession} onNavigate={handleNavClick} />
+        )}
+
+        {currentPath === ROUTES.COLLECTOR && (
+          <CollectorPortalPage authSession={authSession} onNavigate={handleNavClick} />
+        )}
+
+        {currentPath === ROUTES.GIS && <GisPortalPage mode="landing" onNavigate={handleNavClick} />}
+        {currentPath === ROUTES.GIS_CITY && <GisPortalPage mode="city" onNavigate={handleNavClick} />}
+        {currentPath === ROUTES.GIS_DISTRICT && <GisPortalPage mode="district" onNavigate={handleNavClick} />}
+
+        {currentPath === ROUTES.DEPARTMENTS && (
+          <DepartmentsDirectoryPage
+            departments={departmentCatalog}
+            onNavigate={handleNavClick}
+            onSelectDepartment={(code) => setFormData((prev) => ({ ...prev, category: code, subCategory: '' }))}
+          />
+        )}
+        {currentPath.startsWith(`${ROUTES.DEPARTMENTS}/`) && (
+          <DepartmentDetailPage
+            departmentId={currentPath.slice(`${ROUTES.DEPARTMENTS}/`.length)}
+            departments={departmentCatalog}
+            onNavigate={handleNavClick}
+            onSelectDepartment={(code) => setFormData((prev) => ({ ...prev, category: code, subCategory: '' }))}
+          />
+        )}
+
+        {currentPath === ROUTES.NOTICES && <NoticesPage onNavigate={handleNavClick} />}
+        {currentPath.startsWith(`${ROUTES.NOTICES}/`) && (
+          <NoticesPage noticeId={currentPath.slice(`${ROUTES.NOTICES}/`.length)} onNavigate={handleNavClick} />
+        )}
+
+        {currentPath === ROUTES.CONTACT && <ContactUsPage onNavigate={handleNavClick} />}
+
+        {(currentPath === ROUTES.ABOUT || currentPath === ROUTES.ABOUT_ADMIN) && (
+          <StaticInfoPage
+            title="About JANA SEVA 3.0 — Nanded Municipal & District Portal"
+            subtitle="Prototype civic grievance redressal & municipal document portal for Nanded Waghala City and Nanded District, Maharashtra."
+            items={[
+              { heading: 'Public-First Architecture', body: 'Visitors can explore departments, public notices, RTS/RTI guidance, and City/District GIS without creating an account.' },
+              { heading: 'Human-in-the-Loop Governance', body: 'GURU AI and OCR provide classification and verification assistance; authorized municipal officers make all official decisions.' }
+            ]}
+            links={[{ label: 'Official NWCMC Portal', href: 'https://nwcmc.gov.in/' }, { label: 'Nanded District Portal', href: 'https://nanded.gov.in/' }]}
+            onNavigate={handleNavClick}
+          />
+        )}
+
+        {currentPath === ROUTES.CITIZEN_SERVICES && (
+          <StaticInfoPage
+            title="Citizen Services Directory"
+            subtitle="Access grievance filing, tracking, history, public notices, and municipal GIS."
+            items={[
+              { heading: 'Grievance Redressal (Pipeline A)', body: 'Submit complaints with GURU AI classification, track queue position, and view transparent audit history.' },
+              { heading: 'Municipal Document Applications (Pipeline B)', body: 'Birth Certificate, Death Certificate, Food Licence, Building Permission, and Licence Renewal workflows.' }
+            ]}
+            links={[{ label: 'Official NWCMC Portal', href: 'https://nwcmc.gov.in/' }]}
+            onNavigate={handleNavClick}
+          />
+        )}
+
+        {currentPath === ROUTES.ACTS_RULES && (
+          <StaticInfoPage
+            title="Acts & Rules"
+            subtitle="Authoritative municipal governance references."
+            items={[
+              { heading: 'Maharashtra Municipal Corporations Act', body: 'Governs municipal corporation powers, sanitation, water supply, roads, and public health duties.' },
+              { heading: 'Official Circulars & GRs', body: 'Consult official Government of Maharashtra and NWCMC portals for legally binding notifications.' }
+            ]}
+            links={[{ label: 'Maharashtra Government', href: 'https://maharashtra.gov.in/' }, { label: 'NWCMC', href: 'https://nwcmc.gov.in/' }]}
+            onNavigate={handleNavClick}
+          />
+        )}
+
+        {currentPath === ROUTES.RTS && (
+          <StaticInfoPage
+            title="Maharashtra Right to Public Services (RTS)"
+            subtitle="Service timelines and citizen charter information."
+            items={[
+              { heading: 'Time-Bound Service Delivery', body: 'Eligible municipal services and grievance categories track SLA targets and escalation milestones.' }
+            ]}
+            links={[{ label: 'Aaple Sarkar RTS', href: 'https://aaplesarkar.mahaonline.gov.in/' }]}
+            onNavigate={handleNavClick}
+          />
+        )}
+
+        {currentPath === ROUTES.RTI && (
+          <StaticInfoPage
+            title="Right to Information (RTI)"
+            subtitle="Public information access and statutory guidance."
+            items={[
+              { heading: 'RTI Act 2005', body: 'Citizens may request public information through designated Public Information Officers (PIOs) via official municipal channels.' }
+            ]}
+            links={[{ label: 'NWCMC Official Portal', href: 'https://nwcmc.gov.in/' }, { label: 'Nanded District Portal', href: 'https://nanded.gov.in/' }]}
+            onNavigate={handleNavClick}
+          />
+        )}
+
+        {(currentPath === ROUTES.FAQ || currentPath === ROUTES.POLICIES || currentPath === ROUTES.PRIVACY || currentPath === ROUTES.ACCESSIBILITY) && (
+          <StaticInfoPage
+            title="Portal Policies, FAQ & Accessibility"
+            subtitle="Security, privacy, and WCAG accessibility commitments."
+            items={[
+              { heading: 'Privacy & Data Protection', body: 'Passwords use Argon2id, sessions use RS256 JWT + HttpOnly refresh cookies, and public GIS never exposes citizen PII.' },
+              { heading: 'Accessibility', body: 'Supports EN/MR/HI switching, light/dark themes, high-contrast mode, font scaling, and keyboard navigation.' }
+            ]}
+            onNavigate={handleNavClick}
+          />
         )}
         </>
         )}

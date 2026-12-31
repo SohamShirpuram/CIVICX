@@ -1,11 +1,17 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import {
   activatePolicySnapshot,
+  createAdminDepartment,
   createAdminUser,
+  fetchAdminDashboard,
+  fetchAdminDepartments,
+  fetchAdminOfficers,
   fetchAdminUsers,
   fetchAiAuditLogs,
   fetchDatasetStatus,
   fetchPolicyVersions,
+  toggleAdminDepartmentStatus,
   triggerDatasetImport
 } from '../api/staffApi.js';
 import { getApiErrorMessage } from '../api/citizenApi.js';
@@ -13,7 +19,14 @@ import { ROUTES } from '../navigation.js';
 
 export default function AdminPortalPage({ authSession, onNavigate }) {
   const isAdmin = authSession?.role === 'ROLE_ADMIN';
-  const [tab, setTab] = useState('datasets');
+  const [tab, setTab] = useState('overview');
+  const [range, setRange] = useState('30d');
+  const [adminDashboard, setAdminDashboard] = useState(null);
+  const [selectedDept, setSelectedDept] = useState(null);
+  const [departments, setDepartments] = useState([]);
+  const [officers, setOfficers] = useState([]);
+  const [newDept, setNewDept] = useState({ code: '', name: '', description: '' });
+  const [deptMsg, setDeptMsg] = useState('');
   const [datasetStatus, setDatasetStatus] = useState(null);
   const [users, setUsers] = useState([]);
   const [auditLogs, setAuditLogs] = useState([]);
@@ -48,7 +61,15 @@ export default function AdminPortalPage({ authSession, onNavigate }) {
     setIsLoading(true);
     setErrorMsg('');
     try {
-      if (tab === 'datasets') {
+      if (tab === 'overview') {
+        setAdminDashboard(await fetchAdminDashboard({ range }));
+      } else if (tab === 'departments') {
+        const res = await fetchAdminDepartments();
+        setDepartments(Array.isArray(res) ? res : []);
+      } else if (tab === 'officers') {
+        const res = await fetchAdminOfficers();
+        setOfficers(Array.isArray(res) ? res : []);
+      } else if (tab === 'datasets') {
         setDatasetStatus(await fetchDatasetStatus());
       } else if (tab === 'policies') {
         setPolicyData(await fetchPolicyVersions());
@@ -64,7 +85,7 @@ export default function AdminPortalPage({ authSession, onNavigate }) {
     } finally {
       setIsLoading(false);
     }
-  }, [isAdmin, tab]);
+  }, [isAdmin, range, tab]);
 
   useEffect(() => {
     loadData();
@@ -162,6 +183,32 @@ export default function AdminPortalPage({ authSession, onNavigate }) {
     }
   };
 
+  const handleCreateDepartment = async (e) => {
+    e.preventDefault();
+    setErrorMsg('');
+    setDeptMsg('');
+    try {
+      const created = await createAdminDepartment(newDept);
+      setNewDept({ code: '', name: '', description: '' });
+      setDeptMsg(`Department ${created?.name || created?.code} created and active.`);
+      await loadData();
+    } catch (err) {
+      setErrorMsg(getApiErrorMessage(err, 'Failed to create department.'));
+    }
+  };
+
+  const handleToggleDepartment = async (dept) => {
+    setErrorMsg('');
+    setDeptMsg('');
+    try {
+      await toggleAdminDepartmentStatus(dept.id, !dept.active);
+      setDeptMsg(`Department ${dept.name} marked ${!dept.active ? 'ACTIVE' : 'INACTIVE'}.`);
+      await loadData();
+    } catch (err) {
+      setErrorMsg(getApiErrorMessage(err, 'Failed to update department status.'));
+    }
+  };
+
   const handleImport = async () => {
     setErrorMsg('');
     setIsLoading(true);
@@ -220,20 +267,172 @@ export default function AdminPortalPage({ authSession, onNavigate }) {
       <div className="history-container">
         <div className="history-heading">
           <span className="section-tag">ROLE_ADMIN</span>
-          <h2>Administration & Observability Console</h2>
-          <p>Manage organizer synthetic datasets, staff provisioning, and sanitized AI audit logs.</p>
+          <h2>Central Administration &amp; Multi-Department Console</h2>
+          <p>All-department overview, dynamic department management, officer assignments, and policy controls.</p>
         </div>
 
-        <div className="auth-actions-row" style={{ marginBottom: '16px' }}>
-          <button type="button" className={tab === 'datasets' ? 'primary-btn' : 'auth-secondary-btn'} onClick={() => setTab('datasets')}>Datasets</button>
+        <div className="auth-actions-row" style={{ marginBottom: '16px', flexWrap: 'wrap' }}>
+          <button type="button" className={tab === 'overview' ? 'primary-btn' : 'auth-secondary-btn'} onClick={() => setTab('overview')}>All Departments</button>
+          <button type="button" className={tab === 'departments' ? 'primary-btn' : 'auth-secondary-btn'} onClick={() => setTab('departments')}>Manage Departments</button>
+          <button type="button" className={tab === 'officers' ? 'primary-btn' : 'auth-secondary-btn'} onClick={() => setTab('officers')}>Officers</button>
+          <button type="button" className={tab === 'users' ? 'primary-btn' : 'auth-secondary-btn'} onClick={() => setTab('users')}>Staff Provisioning</button>
           <button type="button" className={tab === 'policies' ? 'primary-btn' : 'auth-secondary-btn'} onClick={() => setTab('policies')}>Policy Snapshots</button>
-          <button type="button" className={tab === 'users' ? 'primary-btn' : 'auth-secondary-btn'} onClick={() => setTab('users')}>Staff Users</button>
+          <button type="button" className={tab === 'datasets' ? 'primary-btn' : 'auth-secondary-btn'} onClick={() => setTab('datasets')}>Datasets</button>
           <button type="button" className={tab === 'audit' ? 'primary-btn' : 'auth-secondary-btn'} onClick={() => setTab('audit')}>AI Audit Logs</button>
           <button type="button" className="tracking-clear-btn" onClick={loadData}>Refresh</button>
         </div>
 
         {errorMsg && <p className="form-error-banner" role="alert">{errorMsg}</p>}
+        {deptMsg && <p className="review-routing-note" role="status">{deptMsg}</p>}
         {isLoading && <p className="field-hint">Loading...</p>}
+
+        {tab === 'overview' && adminDashboard && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+              <strong>Date Range Filter:</strong>
+              <select value={range} onChange={(e) => setRange(e.target.value)} style={{ width: 'auto' }}>
+                <option value="1d">Last 24 Hours</option>
+                <option value="7d">Last 7 Days</option>
+                <option value="30d">Last 30 Days</option>
+                <option value="90d">Last 90 Days</option>
+                <option value="1y">Last 1 Year</option>
+              </select>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '10px' }}>
+              <div className="review-panel"><strong>Active Depts</strong><div style={{ fontSize: '1.4rem', fontWeight: 700 }}>{adminDashboard.overview?.active_departments ?? 0} / {adminDashboard.overview?.total_departments ?? 0}</div></div>
+              <div className="review-panel"><strong>Active Officers</strong><div style={{ fontSize: '1.4rem', fontWeight: 700 }}>{adminDashboard.overview?.active_officers ?? 0}</div></div>
+              <div className="review-panel"><strong>Total Citizens</strong><div style={{ fontSize: '1.4rem', fontWeight: 700 }}>{adminDashboard.overview?.total_citizens ?? 0}</div></div>
+              <div className="review-panel"><strong>Total Complaints</strong><div style={{ fontSize: '1.4rem', fontWeight: 700 }}>{adminDashboard.overview?.total_complaints ?? 0}</div></div>
+              <div className="review-panel"><strong>Pending</strong><div style={{ fontSize: '1.4rem', fontWeight: 700 }}>{adminDashboard.overview?.pending ?? 0}</div></div>
+              <div className="review-panel"><strong>Resolved</strong><div style={{ fontSize: '1.4rem', fontWeight: 700, color: '#16a34a' }}>{adminDashboard.overview?.resolved ?? 0}</div></div>
+              <div className="review-panel"><strong>Overdue</strong><div style={{ fontSize: '1.4rem', fontWeight: 700, color: '#dc2626' }}>{adminDashboard.overview?.overdue ?? 0}</div></div>
+            </div>
+
+            {(adminDashboard.departments || []).length > 0 && (
+              <div className="review-panel">
+                <h3 style={{ marginTop: 0 }}>Department Comparison ({range})</h3>
+                <div style={{ width: '100%', height: 280 }}>
+                  <ResponsiveContainer>
+                    <BarChart data={adminDashboard.departments}>
+                      <CartesianGrid strokeDasharray="3 3" />
+                      <XAxis dataKey="code" />
+                      <YAxis allowDecimals={false} />
+                      <Tooltip />
+                      <Bar dataKey="total" name="Total" fill="#1d4ed8" />
+                      <Bar dataKey="resolved" name="Resolved" fill="#16a34a" />
+                      <Bar dataKey="overdue" name="Overdue" fill="#dc2626" />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+            )}
+
+            <div className="history-table-wrapper">
+              <table className="history-table">
+                <thead>
+                  <tr><th>Code</th><th>Department</th><th>Status</th><th>Total</th><th>Pending</th><th>In Progress</th><th>Resolved</th><th>Overdue</th><th>Drill-Down</th></tr>
+                </thead>
+                <tbody>
+                  {(adminDashboard.departments || []).map((d) => (
+                    <tr key={d.id}>
+                      <td><code>{d.code}</code></td>
+                      <td><strong>{d.name}</strong></td>
+                      <td>{d.active ? 'ACTIVE' : 'INACTIVE'}</td>
+                      <td>{d.total}</td>
+                      <td>{d.pending}</td>
+                      <td>{d.in_progress}</td>
+                      <td>{d.resolved}</td>
+                      <td style={{ color: Number(d.overdue) > 0 ? '#dc2626' : 'inherit' }}>{d.overdue}</td>
+                      <td>
+                        <button type="button" className="history-timeline-btn" onClick={() => setSelectedDept(d)}>
+                          View
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {selectedDept && (
+              <div className="review-panel">
+                <h3 style={{ marginTop: 0 }}>Department Drill-Down: {selectedDept.name} ({selectedDept.code})</h3>
+                <p>
+                  <strong>Status:</strong> {selectedDept.active ? 'ACTIVE' : 'INACTIVE'} |{' '}
+                  <strong>Total:</strong> {selectedDept.total} |{' '}
+                  <strong>Pending:</strong> {selectedDept.pending} |{' '}
+                  <strong>In Progress:</strong> {selectedDept.in_progress} |{' '}
+                  <strong>Resolved:</strong> {selectedDept.resolved} |{' '}
+                  <strong>Overdue:</strong> {selectedDept.overdue}
+                </p>
+                <button type="button" className="tracking-clear-btn" onClick={() => setSelectedDept(null)}>Close Drill-Down</button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {tab === 'departments' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+            <form className="auth-form" onSubmit={handleCreateDepartment}>
+              <h3>Add New Municipal Department</h3>
+              <div className="form-grid">
+                <input placeholder="Department code (e.g. FIRE_EMERGENCY)" value={newDept.code} onChange={(e) => setNewDept({ ...newDept, code: e.target.value })} required />
+                <input placeholder="Department name (e.g. Fire & Emergency Services)" value={newDept.name} onChange={(e) => setNewDept({ ...newDept, name: e.target.value })} required />
+                <input placeholder="Description (optional)" value={newDept.description} onChange={(e) => setNewDept({ ...newDept, description: e.target.value })} />
+              </div>
+              <button type="submit" className="primary-btn">Create Department</button>
+            </form>
+
+            <div className="history-table-wrapper">
+              <table className="history-table">
+                <thead>
+                  <tr><th>Code</th><th>Name</th><th>Description</th><th>Status</th><th>Action</th></tr>
+                </thead>
+                <tbody>
+                  {departments.map((d) => (
+                    <tr key={d.id}>
+                      <td><code>{d.code}</code></td>
+                      <td><strong>{d.name}</strong></td>
+                      <td>{d.description || '—'}</td>
+                      <td>{d.active ? 'ACTIVE' : 'INACTIVE'}</td>
+                      <td>
+                        <button type="button" className="history-timeline-btn" onClick={() => handleToggleDepartment(d)}>
+                          {d.active ? 'Deactivate' : 'Activate'}
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {tab === 'officers' && (
+          <div className="history-table-wrapper">
+            <table className="history-table">
+              <thead>
+                <tr><th>Officer Code</th><th>User ID</th><th>Department</th><th>Scope</th><th>Account Status</th><th>Assignment</th></tr>
+              </thead>
+              <tbody>
+                {officers.length === 0 && !isLoading && (
+                  <tr><td colSpan="6">No officer department assignments found.</td></tr>
+                )}
+                {officers.map((o) => (
+                  <tr key={o.assignment_id}>
+                    <td><code>{o.officer_code || '—'}</code></td>
+                    <td><code>{String(o.user_id || '').slice(0, 12)}</code></td>
+                    <td>{o.department_name || o.department_code || '—'}</td>
+                    <td>{o.scope || '—'}</td>
+                    <td>{o.account_status || '—'}</td>
+                    <td>{o.assignment_active ? 'ACTIVE' : 'INACTIVE'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
 
         {tab === 'datasets' && datasetStatus && (
           <div className="review-panel">
