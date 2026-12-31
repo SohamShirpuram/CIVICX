@@ -98,7 +98,7 @@ public class GuruGradioClient {
         if (trimmed.length() > 4000) {
             throw new BusinessException(HttpStatus.BAD_REQUEST, "COMPLAINT_TOO_LONG", "Complaint exceeds 4000 characters");
         }
-        if (!skipUrlCheckForTest) {
+        if (!skipUrlCheckForTest && !isLocalUrl(baseUrl)) {
             OutboundUrlValidator.validateHttpsPublic(baseUrl, null);
         }
         String corr = correlation();
@@ -106,6 +106,9 @@ public class GuruGradioClient {
         try {
             ClassificationResponse result = breaker.executeWithRetry(1, () -> {
                 try {
+                    if (isLocalUrl(baseUrl)) {
+                        return invokeLocalAnalyze(trimmed, corr);
+                    }
                     return invokePredict(trimmed, corr);
                 } catch (BusinessException bex) {
                     clientBusinessError.set(bex);
@@ -126,6 +129,26 @@ public class GuruGradioClient {
             throw new BusinessException(HttpStatus.BAD_GATEWAY, "GURU_AI_FAILED",
                     "GURU AI could not process the complaint right now. Please retry.");
         }
+    }
+
+    private static boolean isLocalUrl(String url) {
+        return url != null && (url.startsWith("http://127.0.0.1:") || url.startsWith("http://localhost:"));
+    }
+
+    @SuppressWarnings("unchecked")
+    private ClassificationResponse invokeLocalAnalyze(String complaint, String corr) {
+        long startNs = System.nanoTime();
+        Map<String, Object> resp = client.post()
+                .uri(baseUrl + "/analyze")
+                .contentType(MediaType.APPLICATION_JSON)
+                .header("X-Correlation-ID", corr)
+                .body(Map.of("complaint", complaint, "task", "CLASSIFY_COMPLAINT"))
+                .retrieve()
+                .body(Map.class);
+        long latencyMs = Math.max(0L, (System.nanoTime() - startNs) / 1_000_000L);
+        Object parsedResult = resp != null ? resp.get("result") : Map.of();
+        log.info("GURU_AI_LOCAL_COMPLETE correlation={} latencyMs={}", corr, latencyMs);
+        return new ClassificationResponse("local-guru-qlora", baseUrl, corr, latencyMs, parsedResult, Map.of());
     }
 
     @SuppressWarnings("unchecked")

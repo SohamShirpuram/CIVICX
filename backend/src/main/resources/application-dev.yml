@@ -4,3 +4,10 @@ spring:
   data.redis:
     host: 127.0.0.1
     port: ${JANA_REDIS_PORT:6379}
+jana:
+  features:
+    guru-ai-enabled: ${GURU_AI_ENABLED:true}
+  ai:
+    base-url: ${GURU_AI_URL:http://127.0.0.1:8095}
+  guru:
+    chat-url: ${GURU_CHAT_URL:http://127.0.0.1:8095}

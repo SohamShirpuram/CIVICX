@@ -76,11 +76,13 @@ public class Gateway {
                             "/api/v1/auth/machine/token",
                             "/api/v1/portal/contact",
                             "/api/v1/ai/classify",
-                            "/api/v1/ai/dispatch").permitAll()
+                            "/api/v1/ai/dispatch",
+                            "/api/v1/guru/chat").permitAll()
                     .requestMatchers(HttpMethod.GET,
                             "/api/v1/auth/csrf",
                             "/api/v1/auth/capabilities",
                             "/api/v1/ai/capabilities",
+                            "/api/v1/guru/status",
                             "/api/v1/reference/**",
                             "/api/v1/categories",
                             "/api/v1/applications/service-types",

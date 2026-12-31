@@ -91,23 +91,36 @@ public class GuruAiTaskDispatcher {
     }
 
     public CapabilitiesResponse capabilities() {
+        boolean localChat = flags.isGuruAiEnabled()
+                && (spaceUrl.startsWith("http://127.0.0.1:") || spaceUrl.startsWith("http://localhost:"));
         return new CapabilitiesResponse(
                 flags.isGuruAiEnabled(),
                 spaceUrl,
                 apiName,
+                localChat,
                 false,
                 false,
-                false,
-                List.of(
-                        "CLASSIFY_COMPLAINT",
-                        "DETECT_LANGUAGE",
-                        "RECOMMEND_DEPARTMENT",
-                        "CLASSIFY_SEVERITY",
-                        "SUMMARIZE_COMPLAINT",
-                        "EXTRACT_COMPLAINT_FIELDS",
-                        "IDENTIFY_MISSING_INFORMATION"
-                ),
-                List.of("CHAT", "PROCESS_AUDIO", "GENERATE_EMBEDDING")
+                localChat
+                        ? List.of(
+                                "CLASSIFY_COMPLAINT",
+                                "DETECT_LANGUAGE",
+                                "RECOMMEND_DEPARTMENT",
+                                "CLASSIFY_SEVERITY",
+                                "SUMMARIZE_COMPLAINT",
+                                "EXTRACT_COMPLAINT_FIELDS",
+                                "IDENTIFY_MISSING_INFORMATION",
+                                "CHAT")
+                        : List.of(
+                                "CLASSIFY_COMPLAINT",
+                                "DETECT_LANGUAGE",
+                                "RECOMMEND_DEPARTMENT",
+                                "CLASSIFY_SEVERITY",
+                                "SUMMARIZE_COMPLAINT",
+                                "EXTRACT_COMPLAINT_FIELDS",
+                                "IDENTIFY_MISSING_INFORMATION"),
+                localChat
+                        ? List.of("PROCESS_AUDIO", "GENERATE_EMBEDDING")
+                        : List.of("CHAT", "PROCESS_AUDIO", "GENERATE_EMBEDDING")
         );
     }
 

@@ -3,6 +3,7 @@ import os
 from typing import Optional, Set
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadFile
 from .engines import MultiEngineOcr
+from .guru_chat import router as guru_chat_router
 from .intelligence import analyze_document, check_consistency, load_schemas
 from .models import ConsistencyRequest, ConsistencyResponse, OcrAnalyzeResponse
 
@@ -10,6 +11,7 @@ MAX_FILE_BYTES = 5 * 1024 * 1024
 ALLOWED_MIME_TYPES = {"application/pdf", "image/jpeg", "image/png"}
 
 app = FastAPI(title="JANA SEVA Independent OCR & Document Intelligence Engine", version="1.0.0")
+app.include_router(guru_chat_router)
 _ocr_engine = MultiEngineOcr()
 
 

@@ -1,5 +1,11 @@
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { fetchGuruStatus, getApiErrorMessage, queryAssistant } from '../api/citizenApi.js';
+import {
+  fetchGuruStatus,
+  getApiErrorMessage,
+  queryAssistant,
+  submitGuruApplication,
+  submitGuruComplaint,
+} from '../api/citizenApi.js';
 import {
   createSpeechPlaybackController,
   detectSpeechCapabilities,
@@ -44,6 +50,17 @@ export default function ChatbotWidget({
     guruAiEnabled: false,
     chatbotEnabled: false,
   });
+  const [activeLanguage, setActiveLanguage] = useState(language);
+  const [convState, setConvState] = useState('GREETING');
+  const [convIntent, setConvIntent] = useState(null);
+  const [collected, setCollected] = useState({});
+  const [readyToConfirm, setReadyToConfirm] = useState(false);
+  const [isSubmittingRequest, setIsSubmittingRequest] = useState(false);
+  const [submittedRef, setSubmittedRef] = useState(null);
+
+  useEffect(() => {
+    setActiveLanguage(language);
+  }, [language]);
 
   useEffect(() => {
     let cancelled = false;
@@ -167,6 +184,62 @@ export default function ChatbotWidget({
     stopSpeaking();
   }, [stopListening, stopSpeaking]);
 
+  const speakReply = useCallback((text) => {
+    if (!text || !speechCaps.speechSynthesis) return;
+    speechCtrlRef.current?.play?.(text, activeLanguage, {
+      onStart: () => {
+        setIsSpeaking(true);
+        setSpeakingMsgId('latest');
+      },
+      onEnd: () => {
+        setIsSpeaking(false);
+        setSpeakingMsgId(null);
+      },
+      onError: () => {
+        setIsSpeaking(false);
+        setSpeakingMsgId(null);
+      },
+    });
+  }, [activeLanguage, speechCaps.speechSynthesis]);
+
+  const handleConfirmSubmission = async () => {
+    if (isSubmittingRequest) return;
+    setIsSubmittingRequest(true);
+    setConvState('SUBMITTING_REQUEST');
+    try {
+      const isApp = convIntent === 'APPLICATION';
+      const result = isApp
+        ? await submitGuruApplication(collected)
+        : await submitGuruComplaint(collected, activeLanguage);
+      const refNo = result?.publicRef || result?.id || '';
+      setSubmittedRef(refNo);
+      setReadyToConfirm(false);
+      setConvState('REQUEST_SUBMITTED');
+      const okMsg = isApp
+        ? `Your application has been submitted. Reference number: ${refNo}. You can track it on the Track page.`
+        : `Your complaint has been registered. Reference number: ${refNo}. You can track its status on the Track page using this reference number.`;
+      onSendMessage('Confirm submission', { text: okMsg, isError: false, ragEnabled: false });
+      speakReply(okMsg);
+    } catch (err) {
+      setConvState('ERROR');
+      const errMsg = getApiErrorMessage(err, 'Could not submit your request. Your collected details have been preserved.');
+      onSendMessage('Confirm submission', { text: errMsg, isError: true, ragEnabled: false });
+      speakReply(errMsg);
+    } finally {
+      setIsSubmittingRequest(false);
+    }
+  };
+
+  const handleCancelSubmission = () => {
+    setReadyToConfirm(false);
+    setConvState('GENERAL_ASSISTANCE');
+    onSendMessage('Cancel submission', {
+      text: 'Submission cancelled. You can modify your details or start a new request anytime.',
+      isError: false,
+      ragEnabled: false,
+    });
+  };
+
   const submitQuestion = async (rawText) => {
     const trimmed = String(rawText || '').trim();
     if (!trimmed || isSending) {
@@ -177,22 +250,38 @@ export default function ChatbotWidget({
     stopListening();
     stopSpeaking();
     setVoiceError('');
-
-    const refMatch = trimmed.match(REF_ID_RE);
-    const referenceId = refMatch ? refMatch[1].toUpperCase() : null;
-
     setInputValue('');
     setIsSending(true);
     try {
-      const response = await queryAssistant({ message: trimmed, language, referenceId });
-      onSendMessage(trimmed, {
-        text: response?.reply || 'No response returned by server.',
-        isError: false,
-        ragEnabled: Boolean(response?.ragEnabled),
+      const history = (Array.isArray(messages) ? messages : [])
+        .slice(-10)
+        .map((m) => ({ role: m.role === 'user' ? 'user' : 'assistant', text: String(m.text || '') }));
+      const response = await queryAssistant({
+        message: trimmed,
+        language: activeLanguage,
+        state: convState,
+        intent: convIntent,
+        history,
+        collected,
       });
-    } catch (err) {
+      const replyText = response?.reply || 'Could you please share more details?';
+      setConvState(response?.state || 'COLLECTING_INFORMATION');
+      setConvIntent(response?.intent || convIntent);
+      setCollected(response?.collected || collected);
+      setReadyToConfirm(Boolean(response?.ready_to_confirm));
       onSendMessage(trimmed, {
-        text: getApiErrorMessage(err, 'Assistant request failed.'),
+        text: replyText,
+        isError: false,
+        ragEnabled: false,
+      });
+      speakReply(replyText);
+      if (response?.confirmed_to_submit) {
+        await handleConfirmSubmission();
+      }
+    } catch (err) {
+      const errText = getApiErrorMessage(err, 'Conversational AI is currently unavailable. Please submit your complaint using the form.');
+      onSendMessage(trimmed, {
+        text: errText,
         isError: true,
         ragEnabled: false,
       });
@@ -218,7 +307,7 @@ export default function ChatbotWidget({
     try {
       const rec = new Recognition();
       recognitionRef.current = rec;
-      rec.lang = toSpeechLocale(language);
+      rec.lang = toSpeechLocale(activeLanguage);
       rec.interimResults = false;
       rec.maxAlternatives = 1;
 
@@ -259,7 +348,7 @@ export default function ChatbotWidget({
       return;
     }
     setVoiceError('');
-    const started = speechCtrlRef.current.play(msg.text, language, {
+    const started = speechCtrlRef.current.play(msg.text, activeLanguage, {
       onStart: () => {
         setIsSpeaking(true);
         setSpeakingMsgId(msg.id);
@@ -335,6 +424,29 @@ export default function ChatbotWidget({
           </div>
 
           <div className="ai-header-actions">
+            <select
+              aria-label="Assistant language"
+              value={activeLanguage}
+              onChange={(e) => setActiveLanguage(e.target.value)}
+              tabIndex={isOpen ? 0 : -1}
+              style={{ fontSize: '0.75rem', padding: '0.2rem 0.4rem', borderRadius: '6px' }}
+            >
+              <option value="English">English</option>
+              <option value="Hindi">हिन्दी</option>
+              <option value="Marathi">मराठी</option>
+            </select>
+            {isSpeaking && (
+              <button
+                type="button"
+                className="ai-ctrl-btn"
+                title="Stop speaking"
+                aria-label="Stop speaking"
+                tabIndex={isOpen ? 0 : -1}
+                onClick={stopSpeaking}
+              >
+                🔇
+              </button>
+            )}
             {typeof onClearMessages === 'function' && messages.length > 0 && (
               <button
                 type="button"
@@ -344,6 +456,11 @@ export default function ChatbotWidget({
                 tabIndex={isOpen ? 0 : -1}
                 onClick={() => {
                   stopSpeaking();
+                  setConvState('GREETING');
+                  setConvIntent(null);
+                  setCollected({});
+                  setReadyToConfirm(false);
+                  setSubmittedRef(null);
                   onClearMessages();
                 }}
               >
@@ -459,6 +576,41 @@ export default function ChatbotWidget({
                 <span />
               </div>
               <span>Listening for your voice question…</span>
+            </div>
+          )}
+
+          {readyToConfirm && (
+            <div className="chatbot-suggestions ai-suggestions-card" role="region" aria-label="Request summary">
+              <p><strong>{convIntent === 'APPLICATION' ? 'Application Summary' : 'Complaint Summary'}</strong></p>
+              <ul style={{ margin: '0.4rem 0', paddingLeft: '1.1rem', fontSize: '0.85rem' }}>
+                {Object.entries(collected || {})
+                  .filter(([, v]) => v !== null && v !== undefined && String(v).trim() !== '')
+                  .map(([k, v]) => (
+                    <li key={k}><strong>{k}:</strong> {typeof v === 'object' ? JSON.stringify(v) : String(v)}</li>
+                  ))}
+              </ul>
+              <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.5rem' }}>
+                <button
+                  type="button"
+                  disabled={isSubmittingRequest}
+                  onClick={handleConfirmSubmission}
+                >
+                  {isSubmittingRequest ? 'Submitting…' : 'Confirm & Submit'}
+                </button>
+                <button
+                  type="button"
+                  disabled={isSubmittingRequest}
+                  onClick={handleCancelSubmission}
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          )}
+
+          {submittedRef && (
+            <div className="ai-msg-bubble is-bot" role="status">
+              <p><strong>Reference Number:</strong> {submittedRef}</p>
             </div>
           )}
 
