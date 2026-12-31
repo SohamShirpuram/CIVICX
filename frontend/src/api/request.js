@@ -382,7 +382,13 @@ export async function request(
     if (!JSON_CONTENT_TYPE_RE.test(type)) {
       throw new ApiError('format', response.status)
     }
-    const payload = await response.json()
+    let payload
+    try {
+      payload = await response.json()
+    } catch (error) {
+      if (error instanceof SyntaxError) throw new ApiError('format', response.status)
+      throw error
+    }
     if (payload && typeof payload === 'object' && 'success' in payload) {
       if (!payload.success) {
         const err = payload.error || {}
