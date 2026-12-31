@@ -1,0 +1,9 @@
+<configuration>
+  <!-- Allowlist metadata. Never interpolate messages, request text or exceptions. -->
+  <appender name="OUT" class="ch.qos.logback.core.ConsoleAppender">
+    <encoder>
+      <pattern>{"time":"%date{yyyy-MM-dd'T'HH:mm:ss.SSSXXX,UTC}","level":"%level","source":"%replace(%logger){'[^a-zA-Z0-9._$]','_'}","correlation":"%X{correlation}","status":"%X{status}","event":"%replace(%X{event}){'[^a-zA-Z0-9._:-]','_'}","outcome":"%replace(%X{outcome}){'[^a-zA-Z0-9._:-]','_'}","providerStatus":"%replace(%X{providerStatus}){'[^0-9a-zA-Z._:-]','_'}","channel":"%replace(%X{channel}){'[^A-Z0-9_]','_'}","purpose":"%replace(%X{purpose}){'[^A-Z0-9_]','_'}"}%nopex%n</pattern>
+    </encoder>
+  </appender>
+  <root level="INFO"><appender-ref ref="OUT"/></root>
+</configuration>

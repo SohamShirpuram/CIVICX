@@ -1,0 +1,126 @@
+{
+  "schemas": {
+    "BIRTH_CERTIFICATE": {
+      "display_name": {
+        "en": "Birth Certificate",
+        "mr": "जन्म दाखला",
+        "hi": "जन्म प्रमाण पत्र"
+      },
+      "keywords": ["birth", "date of birth", "dob", "जन्म", "नाव", "child name", "hospital"],
+      "requires_photo": false,
+      "has_expiry": false,
+      "required_fields": ["full_name", "date_of_birth", "registration_number"],
+      "optional_fields": ["place_of_birth", "father_name", "mother_name", "issuing_authority"],
+      "field_patterns": {
+        "full_name": "(?:name|child\\s*name|नाव|नाम)\\s*[:\\-]\\s*([A-Za-z\\u0900-\\u097F .]{2,80})",
+        "date_of_birth": "(?:date\\s*of\\s*birth|dob|जन्म\\s*तारीख|जन्म\\s*तिथि)\\s*[:\\-]\\s*(\\d{4}-\\d{2}-\\d{2}|\\d{2}[/-]\\d{2}[/-]\\d{4})",
+        "registration_number": "(?:reg(?:istration)?\\s*(?:no|number)|नोंदणी\\s*क्र|पंजीकरण\\s*संख्या)\\s*[:\\-#.]*\\s*([A-Z0-9/-]{4,32})",
+        "place_of_birth": "(?:place\\s*of\\s*birth|जन्म\\s*ठिकाण|जन्म\\s*स्थान)\\s*[:\\-]\\s*([A-Za-z\\u0900-\\u097F ,.-]{2,80})"
+      }
+    },
+    "DEATH_CERTIFICATE": {
+      "display_name": {
+        "en": "Death Certificate",
+        "mr": "मृत्यू दाखला",
+        "hi": "मृत्यु प्रमाण पत्र"
+      },
+      "keywords": ["death", "deceased", "date of death", "मृत्यू", "मृत्यु"],
+      "requires_photo": false,
+      "has_expiry": false,
+      "required_fields": ["full_name", "date_of_death", "registration_number"],
+      "optional_fields": ["place_of_death", "issuing_authority"],
+      "field_patterns": {
+        "full_name": "(?:deceased\\s*name|name|नाव|नाम)\\s*[:\\-]\\s*([A-Za-z\\u0900-\\u097F .]{2,80})",
+        "date_of_death": "(?:date\\s*of\\s*death|dod|मृत्यू\\s*तारीख|मृत्यु\\s*तिथि)\\s*[:\\-]\\s*(\\d{4}-\\d{2}-\\d{2}|\\d{2}[/-]\\d{2}[/-]\\d{4})",
+        "registration_number": "(?:reg(?:istration)?\\s*(?:no|number)|नोंदणी\\s*क्र|पंजीकरण\\s*संख्या)\\s*[:\\-#.]*\\s*([A-Z0-9/-]{4,32})"
+      }
+    },
+    "IDENTITY_PROOF": {
+      "display_name": {
+        "en": "Identity Proof",
+        "mr": "ओळखपत्र",
+        "hi": "पहचान पत्र"
+      },
+      "keywords": ["identity", "aadhaar", "pan", "voter", "passport", "ओळख", "आधार", "पहचान"],
+      "requires_photo": true,
+      "has_expiry": false,
+      "required_fields": ["full_name", "id_number"],
+      "optional_fields": ["date_of_birth", "address"],
+      "field_patterns": {
+        "full_name": "(?:name|नाव|नाम)\\s*[:\\-]\\s*([A-Za-z\\u0900-\\u097F .]{2,80})",
+        "id_number": "(?:id\\s*(?:no|number)|aadhaar|pan|क्र|संख्या)\\s*[:\\-#.]*\\s*([A-Z0-9\\s-]{6,24})",
+        "date_of_birth": "(?:date\\s*of\\s*birth|dob|जन्म\\s*तारीख)\\s*[:\\-]\\s*(\\d{4}-\\d{2}-\\d{2}|\\d{2}[/-]\\d{2}[/-]\\d{4})"
+      }
+    },
+    "ADDRESS_PROOF": {
+      "display_name": {
+        "en": "Address Proof",
+        "mr": "पत्ता पुरावा",
+        "hi": "पता प्रमाण"
+      },
+      "keywords": ["address", "electricity", "water bill", "ration", "पत्ता", "पता"],
+      "requires_photo": false,
+      "has_expiry": false,
+      "required_fields": ["full_name", "address"],
+      "optional_fields": ["pin_code", "issue_date"],
+      "field_patterns": {
+        "full_name": "(?:name|नाव|नाम)\\s*[:\\-]\\s*([A-Za-z\\u0900-\\u097F .]{2,80})",
+        "address": "(?:address|पत्ता|पता)\\s*[:\\-]\\s*([A-Za-z0-9\\u0900-\\u097F ,./-]{5,160})",
+        "pin_code": "\\b(4\\d{5}|\\d{6})\\b"
+      }
+    },
+    "FOOD_LICENCE": {
+      "display_name": {
+        "en": "Food Licence Application / Certificate",
+        "mr": "अन्न परवाना",
+        "hi": "खाद्य लाइसेंस"
+      },
+      "keywords": ["food", "fssai", "hygiene", "establishment", "अन्न", "परवाना", "खाद्य"],
+      "requires_photo": true,
+      "has_expiry": true,
+      "required_fields": ["applicant_name", "business_name", "licence_number", "expiry_date"],
+      "optional_fields": ["address", "issue_date"],
+      "field_patterns": {
+        "applicant_name": "(?:applicant|owner|name|अर्जदार|नाम)\\s*[:\\-]\\s*([A-Za-z\\u0900-\\u097F .]{2,80})",
+        "business_name": "(?:business|establishment|shop|व्यवसाय|प्रतिष्ठान)\\s*[:\\-]\\s*([A-Za-z0-9\\u0900-\\u097F &.,-]{2,100})",
+        "licence_number": "(?:licen[cs]e\\s*(?:no|number)|fssai|परवाना\\s*क्र)\\s*[:\\-#.]*\\s*([A-Z0-9/-]{5,32})",
+        "expiry_date": "(?:valid\\s*(?:upto|till)|expiry\\s*date|मुदत|समाप्ति\\s*तिथि)\\s*[:\\-]\\s*(\\d{4}-\\d{2}-\\d{2}|\\d{2}[/-]\\d{2}[/-]\\d{4})"
+      }
+    },
+    "BUILDING_PERMISSION": {
+      "display_name": {
+        "en": "Building Permission Plan / Document",
+        "mr": "बांधकाम परवानगी",
+        "hi": "भवन निर्माण अनुमति"
+      },
+      "keywords": ["building", "plot", "survey", "sanction", "बांधकाम", "भूखंड", "भवन"],
+      "requires_photo": false,
+      "has_expiry": true,
+      "required_fields": ["applicant_name", "plot_number", "ward_name"],
+      "optional_fields": ["expiry_date", "area_sqm"],
+      "field_patterns": {
+        "applicant_name": "(?:applicant|owner|name|अर्जदार|नाम)\\s*[:\\-]\\s*([A-Za-z\\u0900-\\u097F .]{2,80})",
+        "plot_number": "(?:plot|survey|cts)\\s*(?:no|number|क्र)\\s*[:\\-#.]*\\s*([A-Z0-9/-]{1,32})",
+        "ward_name": "(?:ward|प्रभाग|वार्ड)\\s*[:\\-#]*\\s*([A-Za-z0-9\\u0900-\\u097F -]{1,48})",
+        "expiry_date": "(?:valid\\s*(?:upto|till)|expiry\\s*date)\\s*[:\\-]\\s*(\\d{4}-\\d{2}-\\d{2}|\\d{2}[/-]\\d{2}[/-]\\d{4})"
+      }
+    },
+    "LICENCE_RENEWAL": {
+      "display_name": {
+        "en": "Trade / Municipal Licence Renewal",
+        "mr": "परवाना नूतनीकरण",
+        "hi": "लाइसेंस नवीनीकरण"
+      },
+      "keywords": ["renewal", "trade licence", "existing licence", "नूतनीकरण", "नवीनीकरण"],
+      "requires_photo": false,
+      "has_expiry": true,
+      "required_fields": ["applicant_name", "licence_number", "expiry_date"],
+      "optional_fields": ["business_name"],
+      "field_patterns": {
+        "applicant_name": "(?:applicant|owner|name|अर्जदार|नाम)\\s*[:\\-]\\s*([A-Za-z\\u0900-\\u097F .]{2,80})",
+        "licence_number": "(?:licen[cs]e\\s*(?:no|number)|परवाना\\s*क्र)\\s*[:\\-#.]*\\s*([A-Z0-9/-]{5,32})",
+        "expiry_date": "(?:valid\\s*(?:upto|till)|expiry\\s*date|मुदत)\\s*[:\\-]\\s*(\\d{4}-\\d{2}-\\d{2}|\\d{2}[/-]\\d{2}[/-]\\d{4})"
+      }
+    }
+  }
+}

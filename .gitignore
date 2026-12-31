@@ -23,3 +23,7 @@ models/
 *.der
 *.dpapi
 *.bak
+.netlify/
+__pycache__/
+*.pyc
+Jana-seva-clean (4)*

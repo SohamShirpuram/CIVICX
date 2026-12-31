@@ -1,0 +1,15 @@
+server.address: 127.0.0.1
+spring.datasource.hikari.maximum-pool-size: 2
+
+jana:
+  features:
+    business-api-enabled: false
+    ai-mode: MOCK
+    guru-ai-enabled: true
+    auth-email-otp-enabled: false
+    auth-google-enabled: false
+    auth-sms-otp-enabled: false
+    auth-whatsapp-otp-enabled: false
+    outbox-enabled: false
+    notifications-mock-enabled: true
+    document-upload-enabled: true

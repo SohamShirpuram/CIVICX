@@ -1,0 +1,12 @@
+# Runtime & Build Requirements (Team CIVICX — JANA SEVA 3.0 / GURU V3)
+
+Java=21
+Spring-Boot=4.2.1
+Maven=3.9+
+Node.js=20+
+React=19
+Vite=8.4.4
+PostgreSQL=17 / 18.7 (with pgvector & pg_trgm)
+Redis=7 (Upstash / local)
+Flyway=V1..V24
+Docker=24+

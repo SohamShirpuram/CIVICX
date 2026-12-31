@@ -1,14 +1,16 @@
 # JANA SEVA 3.0 / GURU V3 — Final Feature Status
 
-| Feature Area | Status | Notes / Evidence |
+| Feature Area | Status | Evidence |
 |---|---|---|
-| Citizen Email + Password Auth & Session Management | **COMPLETE** | RS256 JWT, Argon2id, refresh rotation, reuse detection, CSRF, `SessionIT` + `IdentityIT` |
-| Staff Auth, Mandatory TOTP MFA & Multi-Portal RBAC | **COMPLETE** | `OFFICER`, `MUNICIPAL_ADMIN`, `SECURITY_ADMIN`, `SUPER_ADMIN`, `COLLECTOR` (`V23`), `MultiPortalSecurityIT` |
-| Unified Multi-Department Portals (Officer, Admin, Collector) | **COMPLETE** | `MultiPortalController.java`, `OfficerPortalPage.jsx`, `AdminPortalPage.jsx`, `CollectorPortalPage.jsx` |
-| Municipal Master Data & Portal Content | **COMPLETE** | 10 active departments (`V20`), notices/GIS/officials (`V22`), Official State Leadership section (`HomePage.jsx`) |
-| Conventional Search (PostgreSQL FTS + `pg_trgm`) | **COMPLETE** | `ConventionalSearchAndGatewayIT` |
-| Document Attachments (`DOCUMENT_UPLOAD_ENABLED=false`) | **DISABLED BY DESIGN** | Temporarily disabled on 512 MiB tier due to ClamAV memory constraint |
-| GURU AI Gradio Backend & Capability Gating | **PARTIAL / BLOCKED** | `GuruGradioClient` + `GuruAiTaskDispatcher` + `GuruAiController` implemented & unit/IT verified (`GuruGradioClientTest`, `GuruAiControllerIT`); live Space inference blocked by ZeroGPU quota without `HF_TOKEN` |
-| GURU Conversational Chatbot (`CHAT`) | **UNSUPPORTED** | Hugging Face Space `/gradio_api/info` exposes `/predict` only; no chat endpoint |
-| GURU Voice / Audio Processing (`PROCESS_AUDIO`) | **UNSUPPORTED** | Hugging Face Space `/gradio_api/info` exposes `/predict` only; no audio endpoint |
-| pgvector Semantic Embeddings (`SEARCH_VECTOR_ENABLED=false`) | **DISABLED BY DESIGN** | pgvector schema/HNSW preserved; `/predict` does not expose embeddings |
+| Citizen Auth & Session Management | **COMPLETE — LIVE VERIFIED** | Public register + login on `nanded-muncipal-corp.netlify.app` |
+| Staff Auth, Mandatory TOTP MFA & Multi-Portal RBAC | **COMPLETE — LOCAL VERIFIED** | `MultiPortalSecurityIT` (`1/1`); public unauthenticated `401` verified |
+| Municipal Master Data (`V20`) & Portal Content (`V22`) & Leadership | **COMPLETE — LIVE VERIFIED** | `NWMC` `10` depts / `10` wards / `16` categories, `3` notices, `4` leadership portraits `200 OK` |
+| Extension 01 — Live Policy Lifecycle (`V24`) | **COMPLETE — LIVE VERIFIED (Read) / LOCAL VERIFIED (Mutations)** | Live `/api/v1/reference/policy/active` `200 OK` + `SevenExtensionsIT` |
+| Extension 02 — Adversarial Inputs & Security | **COMPLETE — LIVE VERIFIED** | Live `sanitized=True` on prompt-injection payload (`JS-2026-51965377`) |
+| Extension 03 — Dept Dependencies & Hand-off Loops | **COMPLETE — LOCAL VERIFIED** | `SevenExtensionsIT` |
+| Extension 04 — Evidence Capture & Citizen Satisfaction | **DISABLED BY DESIGN** (uploads) / **COMPLETE — LOCAL VERIFIED** (metadata & verdict) | `SevenExtensionsIT` (`DOCUMENT_UPLOAD_ENABLED=false`) |
+| Extension 05 — Offline Drafts & Idempotent Submission | **COMPLETE — LIVE VERIFIED** | Live `dedup=False` → `dedup=True` (`JS-2026-51965377`) |
+| Extension 06 — Recurring Hotspots & Root Causes | **COMPLETE — LOCAL VERIFIED** | `SevenExtensionsIT` (`SEARCH_VECTOR_ENABLED=false`) |
+| Extension 07 — SLA Monitoring & Escalation | **COMPLETE — LOCAL VERIFIED** | `SevenExtensionsIT` |
+| GURU AI `/predict` (EN/HI/MR) | **EXTERNAL-BLOCKED** | `HF_TOKEN` configured in Render, but `GURU_AI_ENABLED=false` on Render (`503 GURU_AI_DISABLED`) and `HF_TOKEN` unavailable locally |
+| GURU `CHAT`, `PROCESS_AUDIO`, `GENERATE_EMBEDDING` | **UNSUPPORTED / DISABLED BY DESIGN** | Live `/api/v1/ai/dispatch` `CHAT` → `501` |
