@@ -61,15 +61,38 @@ let csrfToken = null
 let csrfGeneration = 0
 let csrfBootstrapPromise = null
 
+const SESSION_ID_KEY = 'jana_sid'
+
+function readStoredSessionId() {
+  try {
+    return typeof sessionStorage !== 'undefined' ? sessionStorage.getItem(SESSION_ID_KEY) : null
+  } catch {
+    return null
+  }
+}
+
 export function setAuthSession({ accessToken: token, sessionId: sid }) {
   accessToken = typeof token === 'string' && token.length > 0 ? token : null
   sessionId = typeof sid === 'string' && sid.length > 0 ? sid : null
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      if (sessionId) sessionStorage.setItem(SESSION_ID_KEY, sessionId)
+      else sessionStorage.removeItem(SESSION_ID_KEY)
+    }
+  } catch {
+    // Ignore storage errors in restricted contexts
+  }
 }
 
 export function clearAuthSession() {
   accessToken = null
   sessionId = null
   refreshPromise = null
+  try {
+    if (typeof sessionStorage !== 'undefined') sessionStorage.removeItem(SESSION_ID_KEY)
+  } catch {
+    // Ignore storage errors
+  }
   clearCsrfToken()
 }
 
@@ -78,7 +101,7 @@ export function hasAuthSession() {
 }
 
 export function getSessionId() {
-  return sessionId
+  return sessionId || readStoredSessionId()
 }
 
 export function clearCsrfToken() {
@@ -223,7 +246,8 @@ async function ensureCsrfToken(signal) {
 }
 
 async function refreshAccessToken() {
-  if (!sessionId) return false
+  const sid = getSessionId()
+  if (!sid) return false
   if (refreshPromise) return refreshPromise
   refreshPromise = (async () => {
     try {
@@ -232,7 +256,7 @@ async function refreshAccessToken() {
         method: 'POST',
         headers: {
           Accept: 'application/json',
-          'X-Session-ID': sessionId,
+          'X-Session-ID': sid,
           [CSRF_HEADER_NAME]: token,
           [REQUEST_ID_HEADER_NAME]: generateRequestId(),
         },
@@ -249,7 +273,7 @@ async function refreshAccessToken() {
         clearAuthSession()
         return false
       }
-      setAuthSession({ accessToken: data.accessToken, sessionId: data.sessionId || sessionId })
+      setAuthSession({ accessToken: data.accessToken, sessionId: data.sessionId || sid })
       return true
     } catch {
       clearAuthSession()
@@ -259,6 +283,11 @@ async function refreshAccessToken() {
     }
   })()
   return refreshPromise
+}
+
+export async function tryRestoreSession() {
+  if (accessToken) return true
+  return refreshAccessToken()
 }
 
 function resolveRequestBody({ json, formData, body }) {

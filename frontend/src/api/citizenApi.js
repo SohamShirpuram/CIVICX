@@ -1,4 +1,4 @@
-import { ApiError, clearAuthSession, hasAuthSession, request, setAuthSession } from './request.js';
+import { ApiError, clearAuthSession, hasAuthSession, request, setAuthSession, tryRestoreSession } from './request.js';
 
 export function languageToCode(language = 'English') {
   if (language === 'Hindi' || language === 'hi') return 'hi';
@@ -33,6 +33,12 @@ export function getApiErrorMessage(err, fallback = 'Request failed. Please try a
 
 export async function fetchSession({ signal } = {}) {
   if (!hasAuthSession()) {
+    const restored = await tryRestoreSession();
+    if (!restored) {
+      return { authenticated: false, actor: null, role: null };
+    }
+  }
+  if (!hasAuthSession()) {
     return { authenticated: false, actor: null, role: null };
   }
   try {
@@ -47,6 +53,7 @@ export async function fetchSession({ signal } = {}) {
           : 'ROLE_CITIZEN';
     return { authenticated: true, actor, role: primaryRole };
   } catch {
+    clearAuthSession();
     return { authenticated: false, actor: null, role: null };
   }
 }
@@ -183,18 +190,71 @@ export async function trackGuestComplaint({ publicRef, guestToken }) {
   });
 }
 
-export async function createComplaintDraft(payload) {
-  return request('/api/v1/citizen/complaints/drafts', {
-    method: 'POST',
-    json: payload
+async function resolveMasterDataForDraft(payload = {}) {
+  const [municipalities, categories] = await Promise.all([
+    request('/api/v1/reference/municipalities', { method: 'GET' }),
+    request('/api/v1/reference/categories', { method: 'GET' })
+  ]);
+  const muni = Array.isArray(municipalities) && municipalities.length > 0 ? municipalities[0] : null;
+  if (!muni?.id) {
+    throw new ApiError('http', 503, { code: 'MUNICIPALITY_UNAVAILABLE', detail: 'Municipal master data is unavailable.' });
+  }
+  const wards = await request(`/api/v1/reference/wards?municipalityCode=${encodeURIComponent(muni.code || 'NWMC')}`, {
+    method: 'GET'
   });
+  const wardQuery = String(payload.wardId || payload.locationText || '').toLowerCase();
+  const matchedWard = (Array.isArray(wards) ? wards : []).find((w) =>
+    w.id === payload.wardId ||
+    (wardQuery && (String(w.name || '').toLowerCase().includes(wardQuery) || String(w.code || '').toLowerCase() === wardQuery))
+  ) || (Array.isArray(wards) ? wards[0] : null);
+
+  const subCat = String(payload.subCategoryCode || '').toLowerCase();
+  const dept = String(payload.departmentCode || '').toLowerCase();
+  const matchedCat = (Array.isArray(categories) ? categories : []).find((c) =>
+    c.id === payload.categoryId ||
+    (subCat && (String(c.code || '').toLowerCase() === subCat || String(c.nameEn || '').toLowerCase().includes(subCat))) ||
+    (dept && String(c.departmentCode || '').toLowerCase() === dept)
+  ) || (Array.isArray(categories) ? categories[0] : null);
+
+  const rawLang = String(payload.language || 'en').toUpperCase();
+  const lang = ['EN', 'HI', 'MR'].includes(rawLang) ? rawLang : 'EN';
+  const desc = String(payload.description || payload.rawText || '').trim();
+  const title = String(payload.title || `${matchedCat?.nameEn || 'Municipal'} complaint${payload.locationText ? ` - ${payload.locationText}` : ''}`).slice(0, 180);
+
+  return {
+    municipalityId: payload.municipalityId || muni.id,
+    wardId: payload.wardId || matchedWard?.id,
+    categoryId: payload.categoryId || matchedCat?.id,
+    title,
+    description: desc || title,
+    locationText: String(payload.locationText || '').trim() || null,
+    language: lang
+  };
+}
+
+export async function createComplaintDraft(payload) {
+  const mapped = await resolveMasterDataForDraft(payload);
+  const view = await request('/api/v1/citizen/complaints/drafts', {
+    method: 'POST',
+    json: mapped
+  });
+  return { ...view, draftId: view?.id || view?.draftId, version: view?.version ?? 0 };
 }
 
 export async function patchComplaintDraft(draftId, payload) {
-  return request(`/api/v1/citizen/complaints/drafts/${encodeURIComponent(draftId)}`, {
+  const mapped = await resolveMasterDataForDraft(payload);
+  const view = await request(`/api/v1/citizen/complaints/drafts/${encodeURIComponent(draftId)}`, {
     method: 'PATCH',
-    json: payload
+    json: {
+      version: payload?.version ?? 0,
+      wardId: mapped.wardId,
+      categoryId: mapped.categoryId,
+      title: mapped.title,
+      description: mapped.description,
+      locationText: mapped.locationText
+    }
   });
+  return { ...view, draftId: view?.id || view?.draftId || draftId, version: view?.version ?? 0 };
 }
 
 export async function uploadDraftAttachments(draftId, files) {
@@ -226,13 +286,14 @@ export function generateIdempotencyKey() {
   });
 }
 
-export async function confirmDraft(draftId, payload, idempotencyKey = generateIdempotencyKey()) {
+export async function confirmDraft(draftId, payload = {}, idempotencyKey = generateIdempotencyKey()) {
+  const version = typeof payload?.version === 'number' ? payload.version : 0;
   return request(
     `/api/v1/citizen/complaints/drafts/${encodeURIComponent(draftId)}/confirm`,
     {
       method: 'POST',
       headers: { 'Idempotency-Key': idempotencyKey },
-      json: payload
+      json: { version }
     }
   );
 }
