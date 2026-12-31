@@ -111,16 +111,16 @@ public class GuruChatGatewayController {
         String ip = Gateway.resolveClientIp(httpReq, trustedProxies);
         rateLimiter.check(DistributedRateLimiter.Category.SEARCH, "guru:chat:" + ip, 30, 60);
 
-        List<Map<String, Object>> categories = db.queryForList("""
+        List<Map<String, Object>> categories = safeQueryList("""
                 select code, name_en as name from foundation.complaint_categories
                 where active = true order by name_en asc limit 30
                 """);
-        List<Map<String, Object>> wards = db.queryForList("""
+        List<Map<String, Object>> wards = safeQueryList("""
                 select code, name from foundation.wards
                 where active = true order by name asc limit 30
                 """);
-        List<Map<String, Object>> serviceTypes = db.queryForList("""
-                select code, name_en as "nameEn", required_document_types as "requiredDocumentTypes"
+        List<Map<String, Object>> serviceTypes = safeQueryList("""
+                select code, name_en as "nameEn", required_document_types::text as "requiredDocumentTypes"
                 from foundation.application_service_types
                 where active = true order by name_en asc limit 15
                 """);
@@ -137,11 +137,10 @@ public class GuruChatGatewayController {
         payload.put("wards", wards);
         payload.put("service_types", serviceTypes);
 
-        String targetPath = "/chat";
         try {
             @SuppressWarnings("unchecked")
             Map<String, Object> response = fastApiClient.post()
-                    .uri(targetPath)
+                    .uri("/chat")
                     .contentType(MediaType.APPLICATION_JSON)
                     .body(payload)
                     .retrieve()
@@ -156,6 +155,7 @@ public class GuruChatGatewayController {
             throw new BusinessException(HttpStatus.SERVICE_UNAVAILABLE, "GURU_CHAT_UNREACHABLE",
                     "GURU conversational service is currently offline. Please submit your complaint using the form.");
         }
+
         try {
             @SuppressWarnings("unchecked")
             Map<String, Object> response = fastApiClient.post()
@@ -171,6 +171,14 @@ public class GuruChatGatewayController {
         } catch (Exception ex) {
             throw new BusinessException(HttpStatus.SERVICE_UNAVAILABLE, "GURU_CHAT_UNREACHABLE",
                     "GURU conversational service is currently offline. Please submit your complaint using the form.");
+        }
+    }
+
+    private List<Map<String, Object>> safeQueryList(String sql) {
+        try {
+            return db.queryForList(sql);
+        } catch (Exception ex) {
+            return List.of();
         }
     }
 }
