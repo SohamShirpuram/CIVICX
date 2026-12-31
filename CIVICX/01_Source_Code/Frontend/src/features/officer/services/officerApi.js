@@ -1,25 +1,74 @@
 import { clearCsrfToken, request } from '../../../api/request.js';
 import {
   assignOfficerComplaint,
+  completeCaptureSession,
+  createAdminUser,
+  createCaptureSession,
   createIncidentGroup,
+  fetchAdminUsers,
   fetchAssignableOfficers,
+  fetchComplaintRelationships,
   fetchIncidents,
   fetchOfficerAttachmentBlob,
   fetchOfficerAnalyticsSummary,
   fetchOfficerComplaintDetail,
   fetchOfficerComplaints,
+  fetchDocumentVerificationSummary,
+  fetchGuruAiAdminSummary,
+  fetchOfficerGuruAiAdvisory,
+  fetchOfficerHotspots,
+  fetchOfficerRecurrence,
+  fetchOfficerRecurrenceDetail,
+  fetchOfficerRecurrenceComplaints,
+  reviewOfficerRecurrenceHypothesis,
+  fetchAdminHotspots,
+  fetchAdminHotspotDetail,
+  fetchAdminRecurrence,
+  fetchAdminRecurrenceDetail,
+  fetchAdminRecurrenceComplaints,
+  reviewAdminRecurrenceHypothesis,
+  fetchOfficerComplaintSla,
+  fetchOfficerComplaintEscalations,
+  submitManualComplaintEscalation,
+  fetchOfficerSlaAnalytics,
+  fetchAdminSlaAnalytics,
+  fetchAdminEscalationHistory,
+  fetchAdminReopenedComplaints,
+  fetchDepartmentsDirectory,
+  fetchAdminDepartments,
+  createAdminDepartment,
+  updateAdminDepartment,
+  updateAdminDepartmentStatus,
+  fetchAdminDashboard,
+  fetchAdminDepartmentPerformance,
+  fetchAdminComplaintStatistics,
+  fetchAdminOfficerPerformance,
+  fetchCollectorDashboard,
+  fetchCollectorDepartmentOverview,
+  fetchCollectorEscalations,
+  fetchCollectorReports,
+  submitCollectorEscalation,
   fetchOfficerNotifications,
   fetchOfficerPolicyEvaluation,
   fetchOfficerRagRecommendations,
   fetchOfficerResolutionEvidenceBlob,
   fetchOfficerWorkOrders,
+  fetchWorkOrderDependencies,
   fetchSlaAlerts,
+  fetchSlaEscalations,
+  fetchStaffDocumentVerifications,
   fetchWardAnalytics,
+  reissueAdminActivation,
+  recordOfficerGuruAiOverride,
   resolveIncidentGroup,
   resolveOfficerComplaintWithEvidence,
+  reviewStaffDocumentVerification,
   searchHistoricalRagCases,
   submitHumanReviewDecision,
+  updateAdminUser,
   updateOfficerComplaintStatus,
+  uploadCaptureClip,
+  uploadOfficerFieldEvidence,
 } from '../../../api/staffApi.js';
 
 export const STATUS_DISPLAY_MAP = {
@@ -68,7 +117,7 @@ function displayStatus(rawStatus, requiresHumanReview, humanReviewStatus) {
 export function normalizeOfficerActor(session) {
   if (!session?.authenticated || !session?.actor) return null;
   const role = session.role || '';
-  if (!['ROLE_OFFICER', 'ROLE_SUPERVISOR', 'ROLE_ADMIN'].includes(role)) return null;
+  if (!['ROLE_OFFICER', 'ROLE_SUPERVISOR', 'ROLE_ADMIN', 'ROLE_COLLECTOR'].includes(role)) return null;
   const actor = session.actor;
   const wards = Array.isArray(actor.wardScope) ? actor.wardScope : [];
   return {
@@ -81,7 +130,7 @@ export function normalizeOfficerActor(session) {
     departmentCode: actor.departmentCode || null,
     departments: actor.departmentCode ? [actor.departmentCode] : [],
     wardScope: wards,
-    jurisdiction: role === 'ROLE_ADMIN'
+    jurisdiction: role === 'ROLE_ADMIN' || role === 'ROLE_COLLECTOR'
       ? 'All Departments & All Wards'
       : wards.length > 0
         ? `Wards ${wards.join(', ')}`
@@ -128,6 +177,7 @@ export function normalizeComplaintSummary(item, officerNameById = new Map()) {
     slaDueAt: item.slaDueAt || null,
     slaHoursRemaining: computeSlaHoursRemaining(item.slaDueAt),
     assignedOfficerId: assignedId,
+    assignedAt: item.assignedAt || null,
     assignedTo: assignedId ? (officerNameById.get(assignedId) || `Officer ${String(assignedId).slice(0, 8)}`) : 'Unassigned',
     incidentGroupId: item.incidentGroupId || null,
     version: item.version ?? 0,
@@ -194,6 +244,8 @@ export function normalizeComplaintDetail(detail, officerNameById = new Map()) {
           fileName: ev.fileName,
           mimeType: ev.mimeType,
           sizeBytes: ev.sizeBytes,
+          evidenceStage: ev.evidenceStage || 'GENERAL',
+          contentSha256: ev.contentSha256 || null,
           uploadedAt: formatDateTime(ev.uploadedAt),
           rawUploadedAt: ev.uploadedAt,
           url: ev.url,
@@ -363,13 +415,20 @@ export const officerApi = {
     return request('/api/v1/auth/session', { method: 'GET' });
   },
 
-  async login({ email, password }) {
+  async login({ email, password, portalMode = null, selectedDepartmentCode = null }) {
     if (!email?.trim() || !password) {
       throw new Error('Official email and password are required.');
     }
+    const payload = { email: email.trim(), password };
+    if (portalMode) {
+      payload.portalMode = String(portalMode).toUpperCase();
+    }
+    if (selectedDepartmentCode) {
+      payload.selectedDepartmentCode = String(selectedDepartmentCode).toUpperCase();
+    }
     const res = await request('/api/v1/staff/auth/login', {
       method: 'POST',
-      json: { email: email.trim(), password },
+      json: payload,
     });
     clearCsrfToken();
     return normalizeOfficerActor(res);
@@ -406,9 +465,9 @@ export const officerApi = {
       id: wo.workOrderNumber,
       complaintId: wo.referenceId,
       title: `${wo.departmentCode} — ${wo.subCategoryCode || 'Grievance'}`,
-      contractor: wo.dispatchMode || 'SYNTHETIC_LOCAL_ONLY',
-      assignedOfficer: wo.defaultAssignee || '—',
-      budgetEstimate: `SLA ${wo.slaDays}d`,
+      dispatchMode: wo.dispatchMode || 'SYNTHETIC_LOCAL_ONLY',
+      assignedOfficer: wo.defaultAssignee || 'Not set',
+      slaLabel: wo.slaDays != null ? `${wo.slaDays} day(s)` : '—',
       dueDate: formatDate(wo.slaDueAt),
       status: STATUS_DISPLAY_MAP[wo.status] || wo.status || 'Submitted',
     }));
@@ -477,6 +536,10 @@ export const officerApi = {
     return resolveOfficerComplaintWithEvidence(referenceId, payload);
   },
 
+  async uploadFieldEvidence(referenceId, payload) {
+    return uploadOfficerFieldEvidence(referenceId, payload);
+  },
+
   async fetchAttachmentBlob(referenceId, attachmentId, options) {
     return fetchOfficerAttachmentBlob(referenceId, attachmentId, options);
   },
@@ -495,5 +558,197 @@ export const officerApi = {
 
   async searchHistoricalCases(payload, options) {
     return searchHistoricalRagCases(payload, options);
+  },
+
+  async fetchHotspots(params, options) {
+    return fetchOfficerHotspots(params, options);
+  },
+
+  async fetchRecurrence(params, options) {
+    return fetchOfficerRecurrence(params, options);
+  },
+
+  async fetchRecurrenceDetail(patternId, params, options) {
+    return fetchOfficerRecurrenceDetail(patternId, params, options);
+  },
+
+  async fetchRecurrenceComplaints(patternId, params, options) {
+    return fetchOfficerRecurrenceComplaints(patternId, params, options);
+  },
+
+  async reviewRecurrenceHypothesis(patternId, payload) {
+    return reviewOfficerRecurrenceHypothesis(patternId, payload);
+  },
+
+  async fetchAdminHotspots(params, options) {
+    return fetchAdminHotspots(params, options);
+  },
+
+  async fetchAdminHotspotDetail(hotspotId, params, options) {
+    return fetchAdminHotspotDetail(hotspotId, params, options);
+  },
+
+  async fetchAdminRecurrence(params, options) {
+    return fetchAdminRecurrence(params, options);
+  },
+
+  async fetchAdminRecurrenceDetail(patternId, params, options) {
+    return fetchAdminRecurrenceDetail(patternId, params, options);
+  },
+
+  async fetchAdminRecurrenceComplaints(patternId, params, options) {
+    return fetchAdminRecurrenceComplaints(patternId, params, options);
+  },
+
+  async reviewAdminRecurrenceHypothesis(patternId, payload) {
+    return reviewAdminRecurrenceHypothesis(patternId, payload);
+  },
+
+  async fetchComplaintSla(referenceId, options) {
+    return fetchOfficerComplaintSla(referenceId, options);
+  },
+
+  async fetchComplaintEscalations(referenceId, options) {
+    return fetchOfficerComplaintEscalations(referenceId, options);
+  },
+
+  async submitManualEscalation(referenceId, payload) {
+    return submitManualComplaintEscalation(referenceId, payload);
+  },
+
+  async fetchOfficerSlaAnalytics(params, options) {
+    return fetchOfficerSlaAnalytics(params, options);
+  },
+
+  async fetchAdminSlaAnalytics(params, options) {
+    return fetchAdminSlaAnalytics(params, options);
+  },
+
+  async fetchAdminEscalationHistory(params, options) {
+    return fetchAdminEscalationHistory(params, options);
+  },
+
+  async fetchAdminReopenedComplaints(params, options) {
+    return fetchAdminReopenedComplaints(params, options);
+  },
+
+  async fetchDepartmentsDirectory(options) {
+    return fetchDepartmentsDirectory(options);
+  },
+
+  async fetchAdminDepartments(options) {
+    return fetchAdminDepartments(options);
+  },
+
+  async createAdminDepartment(payload) {
+    return createAdminDepartment(payload);
+  },
+
+  async updateAdminDepartment(departmentId, payload) {
+    return updateAdminDepartment(departmentId, payload);
+  },
+
+  async updateAdminDepartmentStatus(departmentId, payload) {
+    return updateAdminDepartmentStatus(departmentId, payload);
+  },
+
+  async fetchAdminDashboard(params, options) {
+    return fetchAdminDashboard(params, options);
+  },
+
+  async fetchAdminDepartmentPerformance(params, options) {
+    return fetchAdminDepartmentPerformance(params, options);
+  },
+
+  async fetchAdminComplaintStatistics(params, options) {
+    return fetchAdminComplaintStatistics(params, options);
+  },
+
+  async fetchAdminOfficerPerformance(options) {
+    return fetchAdminOfficerPerformance(options);
+  },
+
+  async fetchCollectorDashboard(params, options) {
+    return fetchCollectorDashboard(params, options);
+  },
+
+  async fetchCollectorDepartmentOverview(params, options) {
+    return fetchCollectorDepartmentOverview(params, options);
+  },
+
+  async fetchCollectorEscalations(options) {
+    return fetchCollectorEscalations(options);
+  },
+
+  async fetchCollectorReports(params, options) {
+    return fetchCollectorReports(params, options);
+  },
+
+  async submitCollectorEscalation(referenceId, payload) {
+    return submitCollectorEscalation(referenceId, payload);
+  },
+
+  async fetchSlaEscalations(params, options) {
+    return fetchSlaEscalations(params, options);
+  },
+
+  async fetchAdminUsers(params, options) {
+    return fetchAdminUsers({ ...(params || {}), ...(options || {}) });
+  },
+
+  async createAdminUser(payload) {
+    return createAdminUser(payload);
+  },
+
+  async updateAdminUser(staffId, payload) {
+    return updateAdminUser(staffId, payload);
+  },
+
+  async reissueAdminActivation(staffId, payload) {
+    return reissueAdminActivation(staffId, payload);
+  },
+
+  async fetchDocumentVerificationSummary(options) {
+    return fetchDocumentVerificationSummary(options);
+  },
+
+  async fetchStaffDocumentVerifications(options) {
+    return fetchStaffDocumentVerifications(options);
+  },
+
+  async reviewStaffDocumentVerification(verificationId, payload) {
+    return reviewStaffDocumentVerification(verificationId, payload);
+  },
+
+  async fetchGuruAiAdvisory(referenceId, options) {
+    return fetchOfficerGuruAiAdvisory(referenceId, options);
+  },
+
+  async recordGuruAiOverride(referenceId, payload) {
+    return recordOfficerGuruAiOverride(referenceId, payload);
+  },
+
+  async fetchGuruAiSummary(options) {
+    return fetchGuruAiAdminSummary(options);
+  },
+
+  async fetchComplaintRelationships(referenceId, options) {
+    return fetchComplaintRelationships(referenceId, options);
+  },
+
+  async fetchWorkOrderDependencies(referenceId, options) {
+    return fetchWorkOrderDependencies(referenceId, options);
+  },
+
+  async createCaptureSession(referenceId) {
+    return createCaptureSession(referenceId);
+  },
+
+  async uploadCaptureClip(referenceId, sessionId, payload) {
+    return uploadCaptureClip(referenceId, sessionId, payload);
+  },
+
+  async completeCaptureSession(referenceId, sessionId, payload) {
+    return completeCaptureSession(referenceId, sessionId, payload);
   },
 };

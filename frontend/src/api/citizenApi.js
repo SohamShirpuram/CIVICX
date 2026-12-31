@@ -401,3 +401,69 @@ export async function fetchResolutionEvidenceBlob(referenceId, evidenceId, { sig
     { method: 'GET', responseType: 'blob', signal }
   );
 }
+
+// --- Integrated Portal & GURU AI Adapters ---
+
+export async function fetchCitizenOpenDraft(draftId, { signal } = {}) {
+  return request(`/api/v1/citizen/complaints/drafts/${encodeURIComponent(draftId)}`, {
+    method: 'GET',
+    signal
+  });
+}
+
+export async function fetchPublicNotices({ category = '', signal } = {}) {
+  const qs = category ? `?category=${encodeURIComponent(category)}` : '';
+  return request(`/api/v1/portal/notices${qs}`, { method: 'GET', signal });
+}
+
+export async function fetchPublicNoticeDetail(noticeId, { signal } = {}) {
+  return request(`/api/v1/portal/notices/${encodeURIComponent(noticeId)}`, {
+    method: 'GET',
+    signal
+  });
+}
+
+export async function fetchGuruStatus({ signal } = {}) {
+  const caps = await request('/api/v1/ai/capabilities', { method: 'GET', signal });
+  return {
+    enabled: Boolean(caps?.guruAiEnabled),
+    guruAiEnabled: Boolean(caps?.guruAiEnabled),
+    chatbotEnabled: Boolean(caps?.chatbotEnabled),
+    voiceEnabled: Boolean(caps?.voiceEnabled),
+    embeddingsEnabled: Boolean(caps?.embeddingsEnabled),
+    supportedTasks: Array.isArray(caps?.supportedTasks) ? caps.supportedTasks : [],
+    unsupportedTasks: Array.isArray(caps?.unsupportedTasks) ? caps.unsupportedTasks : []
+  };
+}
+
+export async function startGuruConversation() {
+  throw new ApiError('unsupported', 501, {
+    code: 'GURU_CHAT_DISABLED',
+    detail: 'GURU conversational chat is disabled until the Hugging Face Space exposes a /chat endpoint.'
+  });
+}
+
+export async function sendGuruMessage() {
+  throw new ApiError('unsupported', 501, {
+    code: 'GURU_CHAT_DISABLED',
+    detail: 'GURU conversational chat is disabled until the Hugging Face Space exposes a /chat endpoint.'
+  });
+}
+
+export async function endGuruConversation() {
+  return { ended: true };
+}
+
+export async function verifyCitizenDocument() {
+  throw new ApiError('unsupported', 503, {
+    code: 'DOCUMENT_UPLOAD_DISABLED',
+    detail: 'Document upload and verification are disabled until ClamAV malware scanning is enabled.'
+  });
+}
+
+export async function submitDocumentCorrections() {
+  throw new ApiError('unsupported', 503, {
+    code: 'DOCUMENT_UPLOAD_DISABLED',
+    detail: 'Document upload and verification are disabled until ClamAV malware scanning is enabled.'
+  });
+}

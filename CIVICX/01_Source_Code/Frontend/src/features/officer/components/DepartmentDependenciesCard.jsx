@@ -3,10 +3,20 @@ import { ArrowRight, GitBranch, ShieldAlert } from 'lucide-react';
 import { Card, CardHeader } from '../../../components/ui/index.js';
 import { detectTransferLoop, extractDepartmentChain } from '../utils/dependencyUtils.js';
 
-export default function DepartmentDependenciesCard({ complaint }) {
+export default function DepartmentDependenciesCard({
+  complaint,
+  relationshipData = null,
+  dependencyData = null,
+  relationshipError = '',
+}) {
   const transferHistory = extractDepartmentChain(complaint);
-  const loopInfo = detectTransferLoop(transferHistory);
-  const hasIncidentLink = Boolean(complaint?.incidentGroupId);
+  const localLoop = detectTransferLoop(transferHistory);
+  const backendLoopDetected = Boolean(relationshipData?.transferLoopDetected);
+  const hasLoop = backendLoopDetected || localLoop.hasLoop;
+  const hasIncidentLink = Boolean(complaint?.incidentGroupId || relationshipData?.incidentGroupId);
+  const relationships = Array.isArray(relationshipData?.relationships) ? relationshipData.relationships : [];
+  const readyTasks = Array.isArray(dependencyData?.readyTasks) ? dependencyData.readyTasks : [];
+  const blockedTasks = Array.isArray(dependencyData?.blockedTasks) ? dependencyData.blockedTasks : [];
 
   return (
     <Card aria-label="Department Routing and Hand-off Flow">
@@ -24,7 +34,7 @@ export default function DepartmentDependenciesCard({ complaint }) {
         }
       />
 
-      {loopInfo.hasLoop && (
+      {hasLoop && (
         <div
           role="alert"
           style={{
@@ -43,9 +53,17 @@ export default function DepartmentDependenciesCard({ complaint }) {
         >
           <ShieldAlert size={18} style={{ flexShrink: 0 }} aria-hidden="true" />
           <span>
-            {loopInfo.label} (repeated hand-off to {loopInfo.repeatedDepartment})
+            {backendLoopDetected
+              ? (relationshipData.transferLoopSummary || 'Repeated department transfer loop detected — supervisor review required.')
+              : `${localLoop.label} (repeated hand-off to ${localLoop.repeatedDepartment})`}
           </span>
         </div>
+      )}
+
+      {relationshipError && (
+        <p role="status" style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: 0 }}>
+          Relationship analysis unavailable ({relationshipError}).
+        </p>
       )}
 
       <div
@@ -54,7 +72,7 @@ export default function DepartmentDependenciesCard({ complaint }) {
           borderRadius: 'var(--radius-sm)',
           background: 'var(--bg-surface-alt)',
           border: '1px solid var(--border-color)',
-          marginBottom: hasIncidentLink ? 12 : 0,
+          marginBottom: 12,
         }}
       >
         <div className="meta-item-label" style={{ marginBottom: 6 }}>
@@ -74,8 +92,7 @@ export default function DepartmentDependenciesCard({ complaint }) {
             <span style={{ color: 'var(--text-muted)' }}>No department assigned yet</span>
           ) : (
             transferHistory.map((dept, index) => {
-              const isRepeated =
-                loopInfo.hasLoop && dept === loopInfo.repeatedDepartment && index > 0;
+              const isRepeated = localLoop.hasLoop && dept === localLoop.repeatedDepartment && index > 0;
               return (
                 <React.Fragment key={`${dept}-${index}`}>
                   <span className={`gov-badge ${isRepeated ? 'badge-escalated' : 'badge-submitted'}`}>
@@ -91,14 +108,44 @@ export default function DepartmentDependenciesCard({ complaint }) {
         </div>
       </div>
 
+      {relationships.length > 0 && (
+        <div style={{ marginBottom: 12 }}>
+          <div className="meta-item-label" style={{ marginBottom: 6 }}>
+            Related Complaints (Advisory — Never Auto-Merged)
+          </div>
+          <ul style={{ margin: 0, paddingLeft: 18, fontSize: '0.84rem', display: 'flex', flexDirection: 'column', gap: 4 }}>
+            {relationships.slice(0, 6).map((rel) => (
+              <li key={rel.referenceId}>
+                <strong>{rel.referenceId}</strong> · {rel.canonicalLabel} ({rel.departmentCode}, Ward {rel.wardNumber ?? '—'}, sim {Math.round((rel.tokenSimilarity || 0) * 100)}%)
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {(readyTasks.length > 0 || blockedTasks.length > 0) && (
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 12, fontSize: '0.82rem' }}>
+          <div>
+            <strong>Ready Tasks ({readyTasks.length}):</strong>{' '}
+            {readyTasks.map((t) => t.departmentCode).join(', ') || 'None'}
+          </div>
+          <div>
+            <strong>Blocked Tasks ({blockedTasks.length}):</strong>{' '}
+            {blockedTasks.map((t) => t.departmentCode).join(', ') || 'None'}
+          </div>
+        </div>
+      )}
+
       {hasIncidentLink ? (
         <p style={{ margin: 0, fontSize: '0.86rem', color: 'var(--text-secondary)' }}>
-          Linked to confirmed Incident Group <strong>{String(complaint.incidentGroupId).slice(0, 8)}</strong>.
+          Linked to confirmed Incident Group <strong>{String(complaint.incidentGroupId || relationshipData?.incidentGroupId).slice(0, 8)}</strong>.
           Individual complaint records and closure checks remain independent.
         </p>
       ) : (
-        <p style={{ margin: '10px 0 0', fontSize: '0.84rem', color: 'var(--text-muted)' }}>
-          Multi-department linked subtask orchestration is not yet stored in PostgreSQL; no synthetic tasks are displayed.
+        <p style={{ margin: 0, fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+          {relationshipData?.persistenceMode
+            ? `Persistence: ${relationshipData.persistenceMode} (incident groups durable; DAG/transfer cache in-memory until V9).`
+            : 'Multi-department linked subtask orchestration is not yet stored in PostgreSQL; no synthetic tasks are displayed.'}
         </p>
       )}
     </Card>

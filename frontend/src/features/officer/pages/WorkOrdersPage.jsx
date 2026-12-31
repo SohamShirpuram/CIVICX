@@ -12,13 +12,30 @@ import {
 } from '../../../components/ui/index.js';
 import StatusBadge from '../components/StatusBadge.jsx';
 
-export default function WorkOrdersPage({ workOrders, onOpenComplaint }) {
+export default function WorkOrdersPage({ workOrders, loading = false, error = '', onOpenComplaint }) {
   return (
     <div>
       <PageHeader
         title="Department Work Orders"
-        description="Approved field repairs, contractor dispatches, and budget allocations"
+        description="Persisted local work orders, policy SLA targets, and routing dispatch status"
       />
+
+      {error && (
+        <div
+          role="alert"
+          style={{
+            padding: '10px 14px',
+            marginBottom: 14,
+            borderRadius: 8,
+            background: 'var(--gov-red-soft)',
+            color: 'var(--gov-red)',
+            fontSize: '0.88rem',
+            fontWeight: 600,
+          }}
+        >
+          {error}
+        </div>
+      )}
 
       <TableShell>
         <Table>
@@ -26,22 +43,27 @@ export default function WorkOrdersPage({ workOrders, onOpenComplaint }) {
             <TableRow>
               <TableHeaderCell>Work Order ID</TableHeaderCell>
               <TableHeaderCell>Linked Complaint</TableHeaderCell>
-              <TableHeaderCell>Scope of Work</TableHeaderCell>
-              <TableHeaderCell>Contractor / Squad</TableHeaderCell>
-              <TableHeaderCell>Est. Budget</TableHeaderCell>
-              <TableHeaderCell>Due Date</TableHeaderCell>
+              <TableHeaderCell>Department &amp; Category</TableHeaderCell>
+              <TableHeaderCell>Dispatch Mode &amp; Default Assignee</TableHeaderCell>
+              <TableHeaderCell>SLA Target</TableHeaderCell>
+              <TableHeaderCell>SLA Due Date</TableHeaderCell>
               <TableHeaderCell>Status</TableHeaderCell>
             </TableRow>
           </TableHead>
           <TableBody>
-            {workOrders.length === 0 && (
+            {loading && (
+              <TableRow>
+                <TableCell colSpan={7}>Loading work orders…</TableCell>
+              </TableRow>
+            )}
+            {!loading && workOrders.length === 0 && (
               <TableRow>
                 <TableCell colSpan={7}>
                   No persisted work orders in your authorized scope yet.
                 </TableCell>
               </TableRow>
             )}
-            {workOrders.map((wo) => (
+            {!loading && workOrders.map((wo) => (
               <TableRow key={wo.id}>
                 <TableCell>
                   <strong>{wo.id}</strong>
@@ -57,13 +79,13 @@ export default function WorkOrdersPage({ workOrders, onOpenComplaint }) {
                 </TableCell>
                 <TableCell>{wo.title}</TableCell>
                 <TableCell>
-                  <div>{wo.contractor}</div>
+                  <div>{wo.dispatchMode || wo.contractor}</div>
                   <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                    Lead: {wo.assignedOfficer}
+                    Default Assignee: {wo.assignedOfficer}
                   </div>
                 </TableCell>
                 <TableCell>
-                  <strong>{wo.budgetEstimate}</strong>
+                  <strong>{wo.slaLabel || wo.budgetEstimate}</strong>
                 </TableCell>
                 <TableCell>{wo.dueDate}</TableCell>
                 <TableCell>

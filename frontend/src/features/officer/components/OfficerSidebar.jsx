@@ -6,11 +6,13 @@ import {
   ChevronLeft,
   ChevronRight,
   ClipboardList,
+  Landmark,
   Layers,
   LayoutDashboard,
   LogOut,
   Map,
   Settings,
+  ShieldCheck,
   User,
   Users,
   Wrench,
@@ -19,6 +21,8 @@ import { canAccessPage } from '../utils/rbac.js';
 
 const MENU_ITEMS = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+  { id: 'admin_portal', label: 'Admin Portal', icon: ShieldCheck },
+  { id: 'collector_portal', label: 'Collector Portal', icon: Landmark },
   { id: 'complaints', label: 'Complaints', icon: ClipboardList },
   { id: 'approvals', label: 'Approvals', icon: BadgeCheck },
   { id: 'incidents', label: 'Incidents', icon: Layers },

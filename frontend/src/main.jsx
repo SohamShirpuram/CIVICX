@@ -1,9 +1,12 @@
 import React, { lazy, Suspense, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import Dashboard from './components/Dashboard.jsx';
-import PortalLandingPage from './components/PortalLandingPage.jsx';
 import './styles.css';
 import './styles/nwcmc-homepage.css';
+import './styles/homepage-redesign.css';
+import './styles/portal-directory.css';
+import './styles/ai-assistant.css';
+import './styles/responsive-system.css';
 
 const OfficerApp = lazy(() => import('./features/officer/OfficerApp.jsx'));
 
@@ -18,39 +21,39 @@ function RootRouter() {
     return () => window.removeEventListener('popstate', sync);
   }, []);
 
-  const navigate = (target) => {
-    if (target === '/officer' || target.startsWith('/officer/')) {
-      window.location.assign('/officer');
-      return;
-    }
-    if (window.location.pathname !== target) {
-      window.history.pushState({ path: target }, '', target);
-    }
-    setPathname(target);
-    window.scrollTo({ top: 0, behavior: 'auto' });
-  };
-
   const normalized = pathname.replace(/\/+$/, '') || '/';
 
-  // Unified Officer Portal entry (also consolidates legacy /staff/login)
-  if (normalized === '/officer' || normalized.startsWith('/officer/') || normalized === '/staff/login') {
+  // Unified Officer, Admin, and Collector Portal entries (same Nanded SevaSetu shell)
+  if (
+    normalized === '/officer' ||
+    normalized.startsWith('/officer/') ||
+    normalized === '/staff/login' ||
+    normalized === '/admin' ||
+    normalized === '/collector' ||
+    normalized.startsWith('/collector/')
+  ) {
+    const initialPortal = normalized.startsWith('/collector')
+      ? 'collector_portal'
+      : normalized === '/admin'
+        ? 'admin_portal'
+        : 'dashboard';
+    const searchParams =
+      typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : new URLSearchParams();
+    const loginParam = (searchParams.get('login') || '').toLowerCase();
+    const initialLoginMode =
+      loginParam === 'admin' || normalized === '/admin'
+        ? 'admin'
+        : loginParam === 'collector' || normalized.startsWith('/collector')
+          ? 'collector'
+          : 'officer';
     return (
-      <Suspense fallback={<div style={{ padding: 24, fontFamily: 'sans-serif' }}>Loading Officer Portal…</div>}>
-        <OfficerApp />
+      <Suspense fallback={<div style={{ padding: 24, fontFamily: 'sans-serif' }}>Loading Nanded SevaSetu Portal…</div>}>
+        <OfficerApp initialPage={initialPortal} initialLoginMode={initialLoginMode} />
       </Suspense>
     );
   }
 
-  // Dedicated role-based landing gateway with exactly two portal cards
-  if (normalized === '/') {
-    return (
-      <PortalLandingPage
-        onEnterCitizen={(target) => navigate(target)}
-        onEnterOfficer={() => window.location.assign('/officer')}
-      />
-    );
-  }
-
+  // Default URL (/) and all public citizen routes display the Nanded SevaSetu public homepage directly.
   return <Dashboard />;
 }
 
@@ -59,3 +62,13 @@ createRoot(document.getElementById('root')).render(
     <RootRouter />
   </React.StrictMode>
 );
+
+if (
+  import.meta.env.PROD &&
+  typeof window !== 'undefined' &&
+  'serviceWorker' in navigator
+) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {});
+  });
+}

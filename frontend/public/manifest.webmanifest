@@ -1,0 +1,25 @@
+{
+  "name": "नांदेड वाघाळा शहर महानगरपालिका, नांदेड — नागरिक सेवा पोर्टल",
+  "short_name": "NWCMC सेवा",
+  "description": "Official grievance redressal and citizen service portal for Nanded Waghala City Municipal Corporation.",
+  "lang": "mr",
+  "start_url": "/register",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#071e3d",
+  "theme_color": "#071e3d",
+  "icons": [
+    {
+      "src": "/images/nanded-municipal-logo.png.jpeg",
+      "sizes": "192x192",
+      "type": "image/jpeg",
+      "purpose": "any"
+    },
+    {
+      "src": "/images/nanded-municipal-logo.png.jpeg",
+      "sizes": "512x512",
+      "type": "image/jpeg",
+      "purpose": "any"
+    }
+  ]
+}

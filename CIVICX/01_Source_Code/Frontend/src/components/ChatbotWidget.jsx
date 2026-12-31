@@ -1,7 +1,24 @@
-import React, { useEffect, useId, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { getApiErrorMessage, queryAssistant } from '../api/citizenApi.js';
+import {
+  createSpeechPlaybackController,
+  detectSpeechCapabilities,
+  mapSpeechErrorToCode,
+  toSpeechLocale,
+} from '../utils/guruSpeech.js';
+import AiAvatarIcon from './AiAvatarIcon.jsx';
+import NamasteGreetingStrip from './NamasteGreetingStrip.jsx';
 
 const REF_ID_RE = /\b(NMC-\d{4}-\d{6})\b/i;
+const WELCOME_ANIM_MS = 1550;
+
+const STATE_LABELS = {
+  idle: 'Ready to help',
+  welcome: 'Welcome!',
+  listening: 'Listening… speak now',
+  thinking: 'Thinking… checking server',
+  speaking: 'Speaking response…',
+};
 
 export default function ChatbotWidget({
   t,
@@ -10,43 +27,102 @@ export default function ChatbotWidget({
   onToggle,
   onClose,
   messages,
-  onSendMessage
+  onSendMessage,
+  onClearMessages = null,
 }) {
   const [inputValue, setInputValue] = useState('');
   const [isSending, setIsSending] = useState(false);
+  const [isListening, setIsListening] = useState(false);
+  const [isSpeaking, setIsSpeaking] = useState(false);
+  const [speakingMsgId, setSpeakingMsgId] = useState(null);
+  const [voiceError, setVoiceError] = useState('');
+  const [showWelcomeWave, setShowWelcomeWave] = useState(false);
+  const [showIntroGreeting, setShowIntroGreeting] = useState(false);
+  const [isLauncherHovered, setIsLauncherHovered] = useState(false);
+
   const panelId = useId();
   const titleId = useId();
   const launcherRef = useRef(null);
   const inputRef = useRef(null);
   const messagesEndRef = useRef(null);
   const wasOpenRef = useRef(false);
+  const recognitionRef = useRef(null);
+  const speechCtrlRef = useRef(null);
 
+  if (!speechCtrlRef.current) {
+    speechCtrlRef.current = createSpeechPlaybackController();
+  }
+
+  const speechCaps = detectSpeechCapabilities();
+
+  const stopListening = useCallback(() => {
+    try {
+      recognitionRef.current?.stop?.();
+    } catch {
+      // Ignore stop errors.
+    }
+    recognitionRef.current = null;
+    setIsListening(false);
+  }, []);
+
+  const stopSpeaking = useCallback(() => {
+    speechCtrlRef.current?.stop?.();
+    setIsSpeaking(false);
+    setSpeakingMsgId(null);
+  }, []);
+
+  // One-time gentle Namaste greeting strip intro on first load (slides out, pauses, retracts).
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const reduced =
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduced) return undefined;
+
+    const showTimer = window.setTimeout(() => setShowIntroGreeting(true), 650);
+    const hideTimer = window.setTimeout(() => setShowIntroGreeting(false), 4800);
+    return () => {
+      window.clearTimeout(showTimer);
+      window.clearTimeout(hideTimer);
+    };
+  }, []);
+
+  // Trigger brief non-blocking opening welcome animation & restore focus cleanly.
   useEffect(() => {
     if (isOpen) {
       wasOpenRef.current = true;
+      setVoiceError('');
+      setShowWelcomeWave(true);
+      const waveTimer = window.setTimeout(() => {
+        setShowWelcomeWave(false);
+      }, WELCOME_ANIM_MS);
       const frameId = window.requestAnimationFrame(() => {
         inputRef.current?.focus();
       });
-      return () => window.cancelAnimationFrame(frameId);
+      return () => {
+        window.clearTimeout(waveTimer);
+        window.cancelAnimationFrame(frameId);
+      };
     }
 
+    stopListening();
+    stopSpeaking();
+    setShowWelcomeWave(false);
     if (wasOpenRef.current) {
       wasOpenRef.current = false;
       launcherRef.current?.focus();
     }
     return undefined;
-  }, [isOpen]);
+  }, [isOpen, stopListening, stopSpeaking]);
 
   useEffect(() => {
     if (!isOpen) return undefined;
-
     const handleKeyDown = (event) => {
       if (event.key === 'Escape') {
         event.preventDefault();
         onClose();
       }
     };
-
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
@@ -55,14 +131,23 @@ export default function ChatbotWidget({
     if (isOpen) {
       messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
     }
-  }, [isOpen, messages]);
+  }, [isOpen, messages, isSending]);
+
+  useEffect(() => () => {
+    stopListening();
+    stopSpeaking();
+  }, [stopListening, stopSpeaking]);
 
   const submitQuestion = async (rawText) => {
-    const trimmed = rawText.trim();
+    const trimmed = String(rawText || '').trim();
     if (!trimmed || isSending) {
       inputRef.current?.focus();
       return;
     }
+
+    stopListening();
+    stopSpeaking();
+    setVoiceError('');
 
     const refMatch = trimmed.match(REF_ID_RE);
     const referenceId = refMatch ? refMatch[1].toUpperCase() : null;
@@ -74,16 +159,94 @@ export default function ChatbotWidget({
       onSendMessage(trimmed, {
         text: response?.reply || 'No response returned by server.',
         isError: false,
-        ragEnabled: Boolean(response?.ragEnabled)
+        ragEnabled: Boolean(response?.ragEnabled),
       });
     } catch (err) {
       onSendMessage(trimmed, {
         text: getApiErrorMessage(err, 'Assistant request failed.'),
         isError: true,
-        ragEnabled: false
+        ragEnabled: false,
       });
     } finally {
       setIsSending(false);
+      window.requestAnimationFrame(() => inputRef.current?.focus());
+    }
+  };
+
+  const handleToggleMic = () => {
+    setVoiceError('');
+    if (isListening) {
+      stopListening();
+      return;
+    }
+    if (typeof window === 'undefined') return;
+    const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!Recognition) {
+      setVoiceError('Voice input is not supported in this browser. Please type your question.');
+      return;
+    }
+    stopSpeaking();
+    try {
+      const rec = new Recognition();
+      recognitionRef.current = rec;
+      rec.lang = toSpeechLocale(language);
+      rec.interimResults = false;
+      rec.maxAlternatives = 1;
+
+      rec.onstart = () => setIsListening(true);
+      rec.onresult = (event) => {
+        const transcript = event?.results?.[0]?.[0]?.transcript || '';
+        if (transcript.trim()) {
+          setInputValue(transcript);
+          submitQuestion(transcript);
+        }
+      };
+      rec.onerror = (event) => {
+        const code = mapSpeechErrorToCode(event?.error);
+        if (code === 'MIC_DENIED') {
+          setVoiceError('Microphone permission denied. Allow microphone access or type your question.');
+        } else if (code === 'NO_SPEECH') {
+          setVoiceError('No speech detected. Please tap the microphone and try again.');
+        } else if (code !== 'STOPPED') {
+          setVoiceError('Could not capture voice input. Please try typing instead.');
+        }
+        setIsListening(false);
+      };
+      rec.onend = () => {
+        recognitionRef.current = null;
+        setIsListening(false);
+      };
+      rec.start();
+    } catch {
+      setVoiceError('Could not start voice input. Please type your question.');
+      setIsListening(false);
+    }
+  };
+
+  const handleSpeakMessage = (msg) => {
+    if (!msg?.text) return;
+    if (speakingMsgId === msg.id && isSpeaking) {
+      stopSpeaking();
+      return;
+    }
+    setVoiceError('');
+    const started = speechCtrlRef.current.play(msg.text, language, {
+      onStart: () => {
+        setIsSpeaking(true);
+        setSpeakingMsgId(msg.id);
+      },
+      onEnd: () => {
+        setIsSpeaking(false);
+        setSpeakingMsgId(null);
+      },
+      onError: () => {
+        setIsSpeaking(false);
+        setSpeakingMsgId(null);
+        setVoiceError('Voice playback is unavailable in this browser.');
+      },
+    });
+    if (!started) {
+      setVoiceError('Voice playback is unavailable in this browser.');
     }
   };
 
@@ -92,142 +255,256 @@ export default function ChatbotWidget({
     submitQuestion(inputValue);
   };
 
+  const visualState = isListening
+    ? 'listening'
+    : isSending
+      ? 'thinking'
+      : isSpeaking
+        ? 'speaking'
+        : showWelcomeWave
+          ? 'welcome'
+          : 'idle';
+
   return (
-    <div className="chatbot-root">
+    <div className="ai-assistant-root">
+      {/* Subtle blur backdrop keeping the website visible on the left */}
       <div
+        className={`ai-assistant-backdrop${isOpen ? ' is-open' : ''}`}
+        aria-hidden="true"
+        onClick={onClose}
+      />
+
+      {/* Half-Screen Animated Glass Panel (slides from right) */}
+      <aside
         id={panelId}
         role="dialog"
         aria-modal="false"
         aria-labelledby={titleId}
         aria-hidden={!isOpen}
-        className={`chatbot-panel${isOpen ? ' open' : ''}`}
+        className={`ai-assistant-drawer${isOpen ? ' is-open' : ''}`}
       >
-        <div className="chatbot-header">
-          <div className="chatbot-header-title">
-            <span className="chatbot-header-badge" aria-hidden="true">
-              AI
-            </span>
+        <header className="ai-assistant-header">
+          <div className="ai-assistant-brand">
+            <div className={`ai-avatar-ring is-${visualState}`}>
+              <AiAvatarIcon size={40} state={visualState} />
+            </div>
             <div>
               <h2 id={titleId}>{t.assistant.widgetTitle}</h2>
-              <span className="chatbot-demo-pill">API (FAQ + Live DB Status)</span>
+              <div className="ai-status-row">
+                <span className={`ai-state-dot is-${visualState}`} aria-hidden="true" />
+                <span className="ai-state-label" role="status" aria-live="polite">
+                  {STATE_LABELS[visualState]}
+                </span>
+              </div>
             </div>
           </div>
 
-          <button
-            type="button"
-            className="chatbot-close-btn"
-            aria-label={t.assistant.closeLabel}
-            tabIndex={isOpen ? 0 : -1}
-            onClick={onClose}
-          >
-            ×
-          </button>
+          <div className="ai-header-actions">
+            {typeof onClearMessages === 'function' && messages.length > 0 && (
+              <button
+                type="button"
+                className="ai-ctrl-btn"
+                title="Clear conversation"
+                aria-label="Clear conversation"
+                tabIndex={isOpen ? 0 : -1}
+                onClick={() => {
+                  stopSpeaking();
+                  onClearMessages();
+                }}
+              >
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <polyline points="3 6 5 6 21 6" />
+                  <path d="M19 6l-1 14H6L5 6" />
+                  <path d="M10 11v6M14 11v6" />
+                </svg>
+              </button>
+            )}
+            <button
+              type="button"
+              className="ai-ctrl-btn"
+              title="Minimize assistant"
+              aria-label="Minimize assistant"
+              tabIndex={isOpen ? 0 : -1}
+              onClick={onClose}
+            >
+              −
+            </button>
+            <button
+              type="button"
+              className="ai-ctrl-btn is-close"
+              title={t.assistant.closeLabel}
+              aria-label={t.assistant.closeLabel}
+              tabIndex={isOpen ? 0 : -1}
+              onClick={onClose}
+            >
+              ×
+            </button>
+          </div>
+        </header>
+
+        {/* Non-blocking opening welcome animation banner */}
+        <div className={`ai-welcome-banner${showWelcomeWave ? ' is-animating' : ''}`} aria-hidden={!showWelcomeWave}>
+          <div className="ai-welcome-stage">
+            <span className="ai-welcome-pulse" aria-hidden="true" />
+            <span className="ai-welcome-pulse is-delay" aria-hidden="true" />
+            <AiAvatarIcon size={58} state={visualState} />
+          </div>
+          <div className="ai-welcome-text">
+            <strong>{t.assistant.senderName}</strong>
+            <span>{t.assistant.greeting}</span>
+          </div>
         </div>
 
-        <div className="chatbot-messages">
-          <div className="chatbot-bubble bot">
-            <strong>{t.assistant.senderName}</strong>
-            <p>{t.assistant.greeting}</p>
-          </div>
-
-          <div className="chatbot-suggestions">
-            <p>{t.assistant.suggestedHeading}</p>
-            <div className="chatbot-suggestion-list">
-              {t.assistant.suggestedQuestions.map((item) => (
-                <button
-                  key={item.key}
-                  type="button"
-                  disabled={isSending}
-                  tabIndex={isOpen ? 0 : -1}
-                  onClick={() => submitQuestion(item.text)}
-                >
-                  {item.text}
-                </button>
-              ))}
+        {/* Scrollable Conversation Area */}
+        <div className="ai-assistant-messages">
+          {messages.length === 0 && (
+            <div className="chatbot-suggestions ai-suggestions-card">
+              <p>{t.assistant.suggestedHeading}</p>
+              <div className="chatbot-suggestion-list">
+                {t.assistant.suggestedQuestions.map((item) => (
+                  <button
+                    key={item.key}
+                    type="button"
+                    disabled={isSending}
+                    tabIndex={isOpen ? 0 : -1}
+                    onClick={() => submitQuestion(item.text)}
+                  >
+                    {item.text}
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
+          )}
 
           {messages.map((message) => (
             <div
               key={message.id}
-              className={`chatbot-bubble ${message.role === 'user' ? 'user' : 'bot'}`}
+              className={`ai-msg-bubble ${message.role === 'user' ? 'is-user' : 'is-bot'}${message.isError ? ' is-error' : ''}`}
             >
-              <strong>
-                {message.role === 'user' ? t.assistant.userLabel : t.assistant.senderName}
-              </strong>
-              <p>
-                {message.text}
-              </p>
+              <div className="ai-msg-meta">
+                <strong>
+                  {message.role === 'user' ? t.assistant.userLabel : t.assistant.senderName}
+                </strong>
+                {message.role === 'bot' && speechCaps.speechSynthesis && !message.isError && (
+                  <button
+                    type="button"
+                    className={`ai-speak-btn${speakingMsgId === message.id && isSpeaking ? ' is-playing' : ''}`}
+                    aria-label={speakingMsgId === message.id && isSpeaking ? 'Stop reading' : 'Read aloud'}
+                    tabIndex={isOpen ? 0 : -1}
+                    onClick={() => handleSpeakMessage(message)}
+                  >
+                    {speakingMsgId === message.id && isSpeaking ? 'Stop' : 'Listen'}
+                  </button>
+                )}
+              </div>
+              <p>{message.text}</p>
             </div>
           ))}
 
           {isSending && (
-            <div className="chatbot-bubble bot">
-              <strong>{t.assistant.senderName}</strong>
-              <p>Checking server...</p>
+            <div className="ai-msg-bubble is-bot is-thinking">
+              <div className="ai-msg-meta">
+                <strong>{t.assistant.senderName}</strong>
+              </div>
+              <div className="ai-thinking-dots" aria-label="Thinking">
+                <span />
+                <span />
+                <span />
+              </div>
+            </div>
+          )}
+
+          {isListening && (
+            <div className="ai-listening-wave" role="status" aria-live="polite">
+              <div className="ai-wave-bars" aria-hidden="true">
+                <span />
+                <span />
+                <span />
+                <span />
+                <span />
+              </div>
+              <span>Listening for your voice question…</span>
             </div>
           )}
 
           <div ref={messagesEndRef} />
         </div>
 
-        <div className="chatbot-footer">
-          <form className="chatbot-form" onSubmit={handleFormSubmit}>
+        {/* Footer Input + Microphone */}
+        <footer className="ai-assistant-footer">
+          {voiceError && (
+            <p className="ai-voice-error" role="alert">{voiceError}</p>
+          )}
+          <form className="ai-input-form" onSubmit={handleFormSubmit}>
+            <button
+              type="button"
+              className={`ai-mic-btn${isListening ? ' is-listening' : ''}`}
+              aria-label={isListening ? 'Stop voice input' : 'Start voice input'}
+              aria-pressed={isListening}
+              title={isListening ? 'Stop listening' : 'Ask by voice'}
+              tabIndex={isOpen ? 0 : -1}
+              disabled={isSending}
+              onClick={handleToggleMic}
+            >
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+                <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                <line x1="12" y1="19" x2="12" y2="22" />
+              </svg>
+            </button>
             <input
               ref={inputRef}
               type="text"
               aria-label={t.assistant.inputAriaLabel}
               value={inputValue}
               onChange={(event) => setInputValue(event.target.value)}
-              placeholder={t.assistant.inputPlaceholder}
+              placeholder={isListening ? 'Listening…' : t.assistant.inputPlaceholder}
               tabIndex={isOpen ? 0 : -1}
               disabled={isSending}
             />
             <button
               type="submit"
-              className="chatbot-send-btn"
+              className="ai-send-btn"
               tabIndex={isOpen ? 0 : -1}
-              disabled={isSending}
+              disabled={isSending || !inputValue.trim()}
             >
               {t.assistant.sendButton}
             </button>
           </form>
-          <p className="chatbot-demo-note">Grounded in official workflow FAQs and your owned complaint records.</p>
-        </div>
-      </div>
+          <p className="ai-footer-note">
+            Grounded in official workflow FAQs and your owned complaint records.
+          </p>
+        </footer>
+      </aside>
 
-      <button
-        ref={launcherRef}
-        type="button"
-        className={`chatbot-fab${isOpen ? ' active' : ''}`}
-        aria-label={isOpen ? t.assistant.closeLabel : t.assistant.openLabel}
-        aria-expanded={isOpen}
-        aria-controls={panelId}
-        onClick={onToggle}
+      {/* Independent Human Mascot + Separate Horizontal "नमस्ते 🙏" Greeting Strip */}
+      <div
+        className={`ai-launcher-cluster${isOpen ? ' is-hidden' : ''}`}
+        onMouseEnter={() => setIsLauncherHovered(true)}
+        onMouseLeave={() => setIsLauncherHovered(false)}
       >
-        {isOpen ? (
-          <span className="chatbot-fab-close" aria-hidden="true">
-            ×
-          </span>
-        ) : (
-          <svg
-            width="26"
-            height="26"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-          >
-            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-            <circle cx="9" cy="10" r="1" fill="currentColor" stroke="none" />
-            <circle cx="12" cy="10" r="1" fill="currentColor" stroke="none" />
-            <circle cx="15" cy="10" r="1" fill="currentColor" stroke="none" />
-          </svg>
-        )}
-      </button>
+        <NamasteGreetingStrip visible={showIntroGreeting || isLauncherHovered} />
+
+        {/* Independent floating 3D human Namaste avatar button */}
+        <button
+          ref={launcherRef}
+          type="button"
+          className={`ai-launcher-fab${isOpen ? ' is-open' : ''}${isListening ? ' is-listening' : ''}`}
+          aria-label={isOpen ? t.assistant.closeLabel : t.assistant.openLabel}
+          aria-expanded={isOpen}
+          aria-controls={panelId}
+          onFocus={() => setIsLauncherHovered(true)}
+          onBlur={() => setIsLauncherHovered(false)}
+          onClick={() => {
+            setShowIntroGreeting(false);
+            setIsLauncherHovered(false);
+            onToggle();
+          }}
+        >
+          <span className="ai-launcher-glow" aria-hidden="true" />
+          <AiAvatarIcon size={68} state={isLauncherHovered ? 'welcome' : visualState} />
+        </button>
+      </div>
     </div>
   );
 }

@@ -1,0 +1,612 @@
+/* ==========================================================================
+   NANDED SEVASETU — CENTRALIZED RESPONSIVE DESIGN SYSTEM
+   ==========================================================================
+   Single source of truth for responsive design tokens, fluid typography,
+   spacing, overflow containment, and breakpoint rules across:
+   - Citizen Portal & Public Municipal Information Pages
+   - Officer Portal, Central Admin Portal & Collector Oversight Portal
+   - Authentication, Forms, Modals, Tables, Charts & Guru AI Assistant
+
+   Canonical Breakpoints:
+   - Large Desktop : >= 1440px
+   - Desktop       : 1200px – 1439px
+   - Laptop        : 1024px – 1199px
+   - Tablet        : 768px  – 1023px
+   - Mobile        : < 768px (fine-tuning <= 480px)
+
+   Brand colors, dark mode, high-contrast mode, and Guru AI white/yellow
+   identity are intentionally preserved without visual redesign.
+   ========================================================================== */
+
+:root {
+  /* Breakpoint documentation tokens */
+  --ns-bp-mobile-max: 767px;
+  --ns-bp-tablet-min: 768px;
+  --ns-bp-laptop-min: 1024px;
+  --ns-bp-desktop-min: 1200px;
+  --ns-bp-wide-min: 1440px;
+
+  /* Fluid container & spacing tokens */
+  --ns-container-max: 1440px;
+  --ns-container-wide: 1600px;
+  --ns-container-narrow: 1120px;
+  --ns-gutter: clamp(12px, 2.2vw, 32px);
+  --ns-section-pad-y: clamp(20px, 3.2vw, 48px);
+  --ns-card-pad: clamp(12px, 1.6vw, 22px);
+  --ns-grid-gap: clamp(10px, 1.4vw, 20px);
+
+  /* Fluid typography scale (clamp) */
+  --ns-font-xs: clamp(0.72rem, 0.68rem + 0.16vw, 0.78rem);
+  --ns-font-sm: clamp(0.8rem, 0.76rem + 0.18vw, 0.88rem);
+  --ns-font-base: clamp(0.88rem, 0.84rem + 0.2vw, 0.98rem);
+  --ns-font-md: clamp(0.96rem, 0.9rem + 0.26vw, 1.08rem);
+  --ns-font-lg: clamp(1.08rem, 0.98rem + 0.42vw, 1.32rem);
+  --ns-font-xl: clamp(1.28rem, 1.1rem + 0.78vw, 1.75rem);
+  --ns-font-2xl: clamp(1.5rem, 1.24rem + 1.1vw, 2.25rem);
+  --ns-font-hero: clamp(1.65rem, 1.25rem + 1.9vw, 2.95rem);
+
+  /* Radii & accessible control sizing */
+  --ns-radius-sm: 6px;
+  --ns-radius-md: 10px;
+  --ns-radius-lg: 14px;
+  --ns-control-h: clamp(38px, 4.4vw, 44px);
+}
+
+/* --------------------------------------------------------------------------
+   1. Global Box Model, Media & Overflow Containment
+   -------------------------------------------------------------------------- */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  max-width: 100%;
+  overflow-x: clip;
+  -webkit-text-size-adjust: 100%;
+}
+
+img,
+picture,
+video,
+canvas,
+svg {
+  max-width: 100%;
+}
+
+img,
+video {
+  height: auto;
+}
+
+/* Keep Recharts and Map containers fluid inside flex/grid items */
+.recharts-responsive-container,
+.recharts-wrapper {
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* --------------------------------------------------------------------------
+   2. Reusable Responsive Layout Utilities
+   -------------------------------------------------------------------------- */
+.ns-fluid-container {
+  width: min(100% - (var(--ns-gutter) * 2), var(--ns-container-max));
+  margin-inline: auto;
+  min-width: 0;
+}
+
+.ns-responsive-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: var(--ns-grid-gap);
+  min-width: 0;
+}
+
+.ns-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: clamp(10px, 1.4vw, 16px);
+  min-width: 0;
+}
+
+.ns-table-scroll {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Prevent long emails, reference IDs, or error text from stretching layouts */
+.ns-wrap-safe,
+.nwcmc-auth-alert,
+.staff-unmatched-hint,
+.staff-identified-dept,
+.hotspot-privacy-banner,
+.ui-page-description {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+/* --------------------------------------------------------------------------
+   3. Public Homepage, Navigation, Leadership & Directory Scaling
+   -------------------------------------------------------------------------- */
+.nwcmc-topbar-inner,
+.nwcmc-header-main,
+.nwcmc-nav-inner,
+.nwcmc-hero-inner,
+.ns-section-inner,
+.pd-container {
+  width: 100%;
+  max-width: min(100%, var(--ns-container-max));
+  padding-inline: var(--ns-gutter);
+  margin-inline: auto;
+  min-width: 0;
+}
+
+.nwcmc-hero-title,
+.nwcmc-hero-content h2 {
+  font-size: var(--ns-font-hero);
+  line-height: 1.16;
+}
+
+.nwcmc-hero-subtitle,
+.nwcmc-hero-content p {
+  font-size: var(--ns-font-md);
+  max-width: min(100%, 62ch);
+}
+
+.ns-section-title,
+.pd-page-title {
+  font-size: var(--ns-font-2xl);
+  line-height: 1.22;
+}
+
+/* Keep public horizontal nav comfortable on 1024-1366px laptops */
+@media (min-width: 1024px) and (max-width: 1366px) {
+  .nwcmc-nav-list,
+  .nwcmc-nav-links {
+    gap: clamp(4px, 0.7vw, 12px);
+  }
+
+  .nwcmc-nav-link,
+  .nwcmc-nav-item > a,
+  .nwcmc-nav-item > button {
+    font-size: clamp(0.78rem, 0.9vw, 0.88rem);
+    padding-inline: clamp(7px, 0.85vw, 12px);
+  }
+
+  .nwcmc-hero {
+    min-height: clamp(360px, 52vh, 500px);
+  }
+}
+
+/* Public grids fluidly reflow across Desktop -> Laptop -> Tablet -> Mobile */
+.ns-leadership-grid,
+.official-leadership-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--ns-grid-gap);
+  min-width: 0;
+}
+
+.pd-grid,
+.pd-subdept-grid,
+.ns-achievements-grid,
+.ns-officials-grid {
+  gap: var(--ns-grid-gap);
+  min-width: 0;
+}
+
+.ns-notice-board-grid,
+.ns-notice-columns {
+  min-width: 0;
+}
+
+/* Fluid tables across citizen history & public directories */
+.history-table-wrapper,
+.ui-table-shell,
+.table-wrapper,
+.officer-table-wrap {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* --------------------------------------------------------------------------
+   4. Officer, Admin & Collector Portal Responsive Shell
+   -------------------------------------------------------------------------- */
+.officer-portal {
+  max-width: 100vw;
+  overflow-x: clip;
+  font-size: var(--ns-font-base);
+}
+
+.officer-shell {
+  display: flex;
+  min-width: 0;
+  width: 100%;
+  flex: 1 1 auto;
+}
+
+.officer-shell > *,
+.officer-main-column,
+.officer-content-area,
+.admin-console-page,
+.admin-tab-panel,
+.dashboard-grid > *,
+.dashboard-grid-equal > *,
+.detail-grid > *,
+.kpi-grid > *,
+.hotspot-kpi-strip > *,
+.ui-card,
+.officer-card {
+  min-width: 0;
+}
+
+.officer-main-column {
+  flex: 1 1 0%;
+  display: flex;
+  flex-direction: column;
+}
+
+.officer-content-area {
+  width: 100%;
+  max-width: min(100%, var(--ns-container-wide));
+  padding: clamp(12px, 1.8vw, 24px);
+}
+
+.officer-portal .ui-page-title,
+.officer-portal .page-title {
+  font-size: var(--ns-font-xl);
+  line-height: 1.24;
+  overflow-wrap: anywhere;
+}
+
+.officer-portal .ui-card {
+  padding: var(--ns-card-pad);
+}
+
+.officer-portal .ui-card-title {
+  font-size: var(--ns-font-md);
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.officer-portal .kpi-value,
+.officer-portal .hotspot-kpi-value {
+  font-size: clamp(1.25rem, 1.05rem + 0.85vw, 1.85rem);
+  line-height: 1.15;
+}
+
+.officer-portal .hotspot-kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 165px), 1fr));
+  gap: var(--ns-grid-gap);
+  min-width: 0;
+}
+
+.officer-portal .hotspot-filter-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 175px), 1fr));
+  gap: clamp(8px, 1vw, 12px);
+  align-items: center;
+  min-width: 0;
+}
+
+.officer-portal .hotspot-filter-grid > * {
+  min-width: 0;
+  width: 100%;
+}
+
+/* Admin tab bar scrolls cleanly on laptop/tablet/mobile without wrapping chaos */
+.officer-portal .admin-tab-bar {
+  display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  gap: 8px;
+  scrollbar-width: thin;
+  padding-bottom: 10px;
+  min-width: 0;
+}
+
+.officer-portal .admin-tab-btn {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+/* Keep breadcrumb bar tidy across laptop/tablet/mobile */
+.officer-breadcrumb-bar {
+  flex-wrap: wrap;
+  padding: clamp(8px, 1.1vw, 12px) clamp(12px, 1.8vw, 24px);
+  gap: 8px;
+}
+
+.officer-breadcrumb-bar .breadcrumb-trail {
+  min-width: 0;
+  flex-wrap: wrap;
+  font-size: var(--ns-font-sm);
+}
+
+/* Large Desktop (>= 1440px): balanced spacing, avoid stretched lines */
+@media (min-width: 1440px) {
+  .officer-portal {
+    --sidebar-width: 260px;
+  }
+
+  .officer-portal .kpi-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 18px;
+  }
+
+  .officer-content-area {
+    padding: 24px 28px;
+  }
+}
+
+/* Standard Desktop (1200px – 1439px) */
+@media (min-width: 1200px) and (max-width: 1439px) {
+  .officer-portal {
+    --sidebar-width: 236px;
+  }
+
+  .officer-portal .kpi-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 14px;
+  }
+
+  .officer-content-area {
+    padding: 18px 20px;
+  }
+}
+
+/* Laptop (1024px – 1199px): compact sidebar avoids excessive squeezing */
+@media (min-width: 1024px) and (max-width: 1199px) {
+  .officer-portal {
+    --sidebar-width: 210px;
+  }
+
+  .officer-portal .sidebar-nav-btn {
+    padding-inline: 10px;
+    font-size: 0.84rem;
+    gap: 8px;
+  }
+
+  .officer-portal .kpi-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .officer-portal .kpi-card {
+    padding: 12px 14px;
+  }
+
+  .officer-portal .dashboard-grid,
+  .officer-portal .dashboard-grid-equal {
+    gap: 14px;
+  }
+
+  .officer-content-area {
+    padding: 16px;
+  }
+
+  .officer-portal .command-kbd-btn kbd {
+    display: none;
+  }
+}
+
+/* Tablet (768px – 1023px) */
+@media (min-width: 768px) and (max-width: 1023px) {
+  .officer-portal {
+    --sidebar-width: 204px;
+  }
+
+  .officer-portal .kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .officer-portal .dashboard-grid,
+  .officer-portal .dashboard-grid-equal,
+  .officer-portal .detail-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .ns-leadership-grid,
+  .official-leadership-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .officer-content-area {
+    padding: 14px 16px;
+  }
+
+  .officer-portal .workspace-scope-pill {
+    display: none;
+  }
+}
+
+/* Mobile (< 768px) */
+@media (max-width: 767px) {
+  /* Prevent tall multi-row public header from pinning over 50%+ of phone viewport */
+  .nwcmc-header {
+    position: relative;
+  }
+
+  .nwcmc-header-main {
+    padding: 10px 12px;
+    gap: 10px;
+  }
+
+  .nwcmc-utility-inner {
+    padding: 4px 10px;
+    gap: 6px;
+  }
+
+  .officer-portal .officer-sidebar {
+    position: fixed;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: min(280px, 84vw);
+    z-index: 60;
+    transform: translateX(-100%);
+    transition: transform 0.22s ease;
+  }
+
+  .officer-portal .officer-sidebar.mobile-open {
+    transform: translateX(0);
+  }
+
+  .officer-portal .sidebar-backdrop.mobile-open {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.5);
+    z-index: 55;
+  }
+
+  .officer-portal .officer-header {
+    padding: 8px 12px;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .officer-portal .officer-header-right {
+    width: 100%;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .officer-portal .officer-header-search {
+    flex: 1 1 100%;
+    width: 100%;
+  }
+
+  .officer-portal .kpi-grid,
+  .officer-portal .hotspot-kpi-strip,
+  .officer-portal .hotspot-filter-grid,
+  .ns-form-grid,
+  .ns-responsive-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .officer-portal .dashboard-grid,
+  .officer-portal .dashboard-grid-equal,
+  .officer-portal .detail-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .officer-portal .ui-page-header {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .officer-portal .ui-page-actions {
+    width: 100%;
+  }
+
+  .officer-portal .ui-page-actions > * {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+
+  .officer-portal .dashboard-list-item,
+  .officer-portal .dashboard-task-item {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  .officer-portal .dashboard-list-actions {
+    width: 100%;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+
+  .officer-portal .workspace-scope-pill,
+  .officer-portal .command-kbd-btn {
+    display: none;
+  }
+
+  .ns-leadership-grid,
+  .official-leadership-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .officer-content-area {
+    padding: 12px;
+  }
+
+  .staff-login-card {
+    width: min(100%, calc(100vw - 24px));
+    padding: 20px 16px;
+  }
+
+  /* Prevent Guru AI half-screen drawer min-width overflow on mobile */
+  .ai-assistant-drawer {
+    min-width: 0;
+    width: 100vw;
+    max-width: 100vw;
+    height: 92dvh;
+    border-radius: 16px 16px 0 0;
+  }
+}
+
+@media (max-width: 480px) {
+  .ns-leadership-grid,
+  .official-leadership-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .officer-portal .btn,
+  .nwcmc-auth-submit {
+    min-height: var(--ns-control-h);
+  }
+}
+
+/* --------------------------------------------------------------------------
+   5. Universal Modal & Drawer Viewport Safety
+   -------------------------------------------------------------------------- */
+.modal-dialog,
+.ui-dialog-content,
+.ns-lightbox-dialog,
+.ns-legal-dialog,
+.nwcmc-modal {
+  width: min(94vw, 560px);
+  max-width: calc(100vw - 24px);
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.ns-lightbox-dialog {
+  width: min(94vw, 760px);
+}
+
+.notif-drawer {
+  width: min(380px, calc(100vw - 12px));
+  max-width: 100vw;
+  height: 100dvh;
+  max-height: 100dvh;
+  overflow-y: auto;
+}
+
+.chatbot-panel {
+  width: min(380px, calc(100vw - 24px));
+  max-height: calc(100dvh - 104px);
+}
+
+/* Accessible focus & reduced-motion preservation */
+@media (prefers-reduced-motion: reduce) {
+  .officer-portal .officer-sidebar,
+  .ai-assistant-drawer {
+    transition: none;
+  }
+}
