@@ -14,6 +14,8 @@
 - `GET https://nanded-muncipal-corp.netlify.app/api/v1/ai/capabilities` → `200 OK` (`guruAiEnabled: false`, `chatbotEnabled: false`, `voiceEnabled: false`, `embeddingsEnabled: false`)
 - `POST /api/v1/auth/citizen/register` + `/login` + `/citizen/grievances/idempotent` → `ref=JS-2026-51965377` (`dedup=False, sanitized=True` on first call; `dedup=True` on retry)
 - Unauthenticated `/api/v1/officer/hotspots`, `/officer/sla/escalations`, `/admin/policies/versions`, `/collector/dashboard` → `401 Unauthorized`
+- Local regression & security suite (`backend/mvnw verify` against Testcontainers/Docker): `97` integration tests passed (`0` failures, `0` errors, `0` skipped); `frontend` Vite production build (`npm run build`) passed in `1.49s`
+- Direct HF Space anonymous `/predict` probe (`https://vidhit10-guru-jana-seva-api.hf.space/gradio_api/call/predict`): blocked by `ZeroGPU quota exceeded` (`180s requested vs. 164s left`); `HF_TOKEN` is not present locally and `GURU_AI_ENABLED=false` on Render
 
 ## Render Environment Variables
 ```text

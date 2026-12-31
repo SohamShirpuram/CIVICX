@@ -1,8 +1,12 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import DepartmentSelect from './DepartmentSelect.jsx';
+import DocumentVerificationSection from './DocumentVerificationSection.jsx';
 import DynamicPolicyFields from './DynamicPolicyFields.jsx';
+import OfflineDraftsPanel from './OfflineDraftsPanel.jsx';
 import PhotoAttachment, { formatFileSize } from './PhotoAttachment.jsx';
-import { classifyComplaintWithGuru, fetchAiCapabilities, getApiErrorMessage, transcribeAudio } from '../api/citizenApi.js';
+import TalkToGuruPanel from './TalkToGuruPanel.jsx';
+import { getApiErrorMessage, transcribeAudio } from '../api/citizenApi.js';
+import { getOfflineCopy } from '../offline/offlineCopy.js';
 import {
   formatPolicyAnswerDisplay,
   getApplicablePolicyFields,
@@ -43,7 +47,6 @@ export default function RegisterPage({
   onStartNewComplaint,
   attachments = [],
   attachmentErrorKeys = [],
-  documentUploadEnabled = false,
   onAddAttachments,
   onRemoveAttachment,
   policyState = { status: 'loading', data: null, error: '' },
@@ -58,53 +61,31 @@ export default function RegisterPage({
   onChangePolicyAnswer,
   policySaveState = { status: 'idle', error: '', result: null },
   onRetryPolicyAnswers = null,
+  saveOnDevice = true,
+  onToggleSaveOnDevice = null,
+  offlineDrafts = [],
+  isOfflineSyncing = false,
+  offlineNotice = '',
+  onSaveDraftOffline = null,
+  onQueueConfirmOffline = null,
+  onSyncOfflineDrafts = null,
+  onResumeOfflineDraft = null,
+  onRetryOfflineDraft = null,
+  onDiscardOfflineDraft = null,
+  onSignInToSync = null,
+  onKeepLocalVersion = null,
+  onLoadServerVersion = null,
   onNavigate
 }) {
   const [sttError, setSttError] = useState('');
   const [isTranscribing, setIsTranscribing] = useState(false);
-  const [guruAiState, setGuruAiState] = useState({ status: 'idle', result: null, error: '' });
-  const [aiCapabilities, setAiCapabilities] = useState({ guruAiEnabled: false, chatbotEnabled: false, voiceEnabled: false });
-
-  useEffect(() => {
-    const controller = new AbortController();
-    fetchAiCapabilities({ signal: controller.signal })
-      .then((caps) => {
-        if (!controller.signal.aborted && caps) {
-          setAiCapabilities(caps);
-        }
-      })
-      .catch(() => {});
-    return () => controller.abort();
-  }, []);
-
-  const handleAnalyseWithGuru = async () => {
-    const text = (formData.description || '').trim();
-    if (!text) {
-      setGuruAiState({
-        status: 'error',
-        result: null,
-        error: 'Please enter your complaint description before running GURU AI analysis.'
-      });
-      return;
-    }
-    if (guruAiState.status === 'loading') return;
-    setGuruAiState({ status: 'loading', result: null, error: '' });
-    try {
-      const data = await classifyComplaintWithGuru(text);
-      setGuruAiState({ status: 'success', result: data, error: '' });
-    } catch (err) {
-      setGuruAiState({
-        status: 'error',
-        result: null,
-        error: getApiErrorMessage(err, 'GURU AI classification failed. Please retry.')
-      });
-    }
-  };
 
   const isCitizen = authSession?.role === 'ROLE_CITIZEN';
   const duplicateCandidates = draftState?.duplicateCandidates || [];
   const safetyReview = draftState?.safetyReview || null;
   const policyCopy = getPolicyUiText(language);
+  const offlineCopy = getOfflineCopy(language);
+  const isBrowserOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
   const applicablePolicyFields = getApplicablePolicyFields(policyState?.data, resolvedPolicyCategory);
 
   const handleAudioUpload = async (event) => {
@@ -146,6 +127,22 @@ export default function RegisterPage({
             {t.register.note}
           </div>
         </div>
+
+        <TalkToGuruPanel
+          language={language}
+          authSession={authSession}
+          onNavigate={onNavigate}
+          onApplyExtractedFields={(facts) => {
+            setFormErrorKey('');
+            setFormData((prev) => ({
+              ...prev,
+              description: facts.complaintDescription || prev.description,
+              category: facts.candidateDepartmentCode || prev.category,
+              subCategory: facts.candidateSubCategoryCode || prev.subCategory,
+              location: facts.localityText || facts.landmarkText || prev.location,
+            }));
+          }}
+        />
 
         <form
           className="complaint-form"
@@ -250,22 +247,20 @@ export default function RegisterPage({
             onChangeAnswer={onChangePolicyAnswer}
           />
 
-          {documentUploadEnabled ? (
-            <PhotoAttachment
-              labels={t.register.attachments}
-              attachments={attachments}
-              errorKeys={attachmentErrorKeys}
-              onAddFiles={onAddAttachments}
-              onRemoveFile={onRemoveAttachment}
+          <PhotoAttachment
+            labels={t.register.attachments}
+            attachments={attachments}
+            errorKeys={attachmentErrorKeys}
+            onAddFiles={onAddAttachments}
+            onRemoveFile={onRemoveAttachment}
+          />
+
+          {isCitizen && (
+            <DocumentVerificationSection
+              language={language}
+              applicantName={formData.fullName}
+              location={formData.location}
             />
-          ) : (
-            <div
-              className="field-hint"
-              role="status"
-              style={{ padding: '12px', border: '1px solid #cbd5e1', borderRadius: '8px', marginBottom: '12px' }}
-            >
-              Document attachments are temporarily unavailable. You can continue submitting your complaint without attachments.
-            </div>
           )}
 
           {formErrorKey && (
@@ -274,90 +269,55 @@ export default function RegisterPage({
           {apiErrorMsg && (
             <p className="form-error-banner" role="alert">{apiErrorMsg}</p>
           )}
+          {offlineNotice && (
+            <p className="auth-backend-banner is-duplicate-advisory" role="status">{offlineNotice}</p>
+          )}
 
-          <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'center' }}>
+          {isCitizen && (
+            <div className="nwcmc-offline-optin">
+              <label>
+                <input
+                  type="checkbox"
+                  checked={saveOnDevice}
+                  onChange={(e) => onToggleSaveOnDevice && onToggleSaveOnDevice(e.target.checked)}
+                />
+                <span>{offlineCopy.sharedDeviceOptIn}</span>
+              </label>
+              <small>{offlineCopy.sensitiveNotice}</small>
+            </div>
+          )}
+
+          <div className="nwcmc-register-actions">
             <button type="button" className="primary-btn" onClick={handleReview} disabled={isSubmitting}>
               {isSubmitting ? 'Saving Draft...' : t.register.submitButton}
             </button>
-            {aiCapabilities.guruAiEnabled ? (
+            {isCitizen && saveOnDevice && typeof onSaveDraftOffline === 'function' && (
               <button
                 type="button"
-                className="auth-secondary-btn"
-                onClick={handleAnalyseWithGuru}
-                disabled={guruAiState.status === 'loading'}
+                className="secondary-btn"
+                onClick={onSaveDraftOffline}
+                disabled={isSubmitting}
               >
-                {guruAiState.status === 'loading' ? 'GURU AI is analysing your complaint...' : 'Analyse with GURU AI'}
+                {offlineCopy.saveDraftOfflineBtn}
               </button>
-            ) : (
-              <span className="field-hint">
-                GURU AI classification is currently disabled; manual complaint submission is active.
-              </span>
             )}
           </div>
-
-          {guruAiState.status === 'loading' && (
-            <div className="field-hint" role="status" style={{ marginTop: '12px', padding: '12px', border: '1px solid #cbd5e1', borderRadius: '8px' }}>
-              GURU AI is analysing your complaint...
-            </div>
-          )}
-
-          {guruAiState.status === 'error' && (
-            <div className="form-error-banner" role="alert" style={{ marginTop: '12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-              <span>{guruAiState.error}</span>
-              <button type="button" className="auth-secondary-btn" onClick={handleAnalyseWithGuru}>
-                Retry
-              </button>
-            </div>
-          )}
-
-          {guruAiState.status === 'success' && guruAiState.result && (
-            <div className="review-panel" style={{ marginTop: '14px' }} role="region" aria-label="GURU AI Classification Result">
-              <h3 style={{ marginTop: 0 }}>GURU AI Classification</h3>
-              <p style={{ marginBottom: '8px', fontSize: '0.9rem' }}>
-                AI analysis completed successfully ({guruAiState.result.spaceUrl || 'Vidhit10/guru-jana-seva-api'}).
-              </p>
-              {guruAiState.result.classification && typeof guruAiState.result.classification === 'object' && !Array.isArray(guruAiState.result.classification) ? (
-                <div className="review-details">
-                  {Object.entries(guruAiState.result.classification).map(([key, val]) => (
-                    <p key={key}>
-                      <strong>{key.replaceAll('_', ' ')}:</strong>{' '}
-                      {typeof val === 'object' && val !== null ? JSON.stringify(val) : String(val)}
-                    </p>
-                  ))}
-                </div>
-              ) : (
-                <pre style={{ whiteSpace: 'pre-wrap', margin: 0 }}>
-                  {typeof guruAiState.result.classification === 'string'
-                    ? guruAiState.result.classification
-                    : JSON.stringify(guruAiState.result.classification, null, 2)}
-                </pre>
-              )}
-              {guruAiState.result.mappedRecommendation?.departmentCode && (
-                <div style={{ marginTop: '10px', display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-                  <span>
-                    <strong>Verified Department Match:</strong>{' '}
-                    {guruAiState.result.mappedRecommendation.departmentName || guruAiState.result.mappedRecommendation.departmentCode}
-                    {guruAiState.result.mappedRecommendation.severity ? ` (${guruAiState.result.mappedRecommendation.severity})` : ''}
-                  </span>
-                  <button
-                    type="button"
-                    className="auth-secondary-btn"
-                    onClick={() => {
-                      const rec = guruAiState.result.mappedRecommendation;
-                      setFormData((prev) => ({
-                        ...prev,
-                        category: rec.departmentCode || prev.category,
-                        subCategory: rec.categoryCode || prev.subCategory
-                      }));
-                    }}
-                  >
-                    Apply Verified Suggestion
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
         </form>
+
+        {isCitizen && offlineDrafts.length > 0 && (
+          <OfflineDraftsPanel
+            language={language}
+            drafts={offlineDrafts}
+            isSyncing={isOfflineSyncing}
+            onSyncAll={onSyncOfflineDrafts}
+            onResumeDraft={onResumeOfflineDraft}
+            onRetryDraft={onRetryOfflineDraft}
+            onDiscardDraft={onDiscardOfflineDraft}
+            onSignInToSync={onSignInToSync}
+            onKeepLocalVersion={onKeepLocalVersion}
+            onLoadServerVersion={onLoadServerVersion}
+          />
+        )}
 
         {showReview && (
           <div className="review-panel">
@@ -470,6 +430,17 @@ export default function RegisterPage({
               >
                 {isSubmitting ? 'Submitting...' : submissionResult?.referenceId ? 'Submitted' : t.register.review.confirmButton}
               </button>
+              {isCitizen && saveOnDevice && isBrowserOffline && !submissionResult?.referenceId &&
+                typeof onQueueConfirmOffline === 'function' && (
+                  <button
+                    type="button"
+                    className="secondary-btn"
+                    onClick={onQueueConfirmOffline}
+                    disabled={isSubmitting || (duplicateCandidates.length > 0 && !acknowledgeDuplicate)}
+                  >
+                    {offlineCopy.queueConfirmBtn}
+                  </button>
+                )}
             </div>
 
             {submissionResult?.referenceId && (
@@ -482,6 +453,55 @@ export default function RegisterPage({
                   <p><strong>Human Review Status:</strong> {submissionResult.humanReviewStatus}</p>
                   {submissionResult.confirmedAt && (
                     <p><strong>Submitted At:</strong> {submissionResult.confirmedAt}</p>
+                  )}
+                  {submissionResult.guruAiAdvisory && (
+                    <div
+                      className="policy-dynamic-section"
+                      role="status"
+                      style={{ marginTop: '10px', padding: '12px' }}
+                    >
+                      <p style={{ margin: '0 0 6px' }}>
+                        <strong>
+                          {language === 'mr'
+                            ? 'GURU AI सल्लागार वर्गीकरण:'
+                            : language === 'hi'
+                              ? 'GURU AI सलाहकार वर्गीकरण:'
+                              : 'GURU AI Advisory Classification:'}
+                        </strong>{' '}
+                        <code>{submissionResult.guruAiAdvisory.status}</code>
+                      </p>
+                      {submissionResult.guruAiAdvisory.status === 'COMPLETED' ? (
+                        <div style={{ fontSize: '13px', display: 'grid', gap: '4px' }}>
+                          <p style={{ margin: 0 }}>
+                            <strong>{language === 'mr' ? 'विभाग:' : language === 'hi' ? 'विभाग:' : 'Department:'}</strong>{' '}
+                            {submissionResult.guruAiAdvisory.department || '—'}
+                          </p>
+                          <p style={{ margin: 0 }}>
+                            <strong>{language === 'mr' ? 'श्रेणी:' : language === 'hi' ? 'श्रेणी:' : 'Category:'}</strong>{' '}
+                            {submissionResult.guruAiAdvisory.category || '—'}
+                          </p>
+                          <p style={{ margin: 0 }}>
+                            <strong>{language === 'mr' ? 'तीव्रता:' : language === 'hi' ? 'तीव्रता:' : 'Severity:'}</strong>{' '}
+                            {submissionResult.guruAiAdvisory.severity || '—'}
+                          </p>
+                          <p style={{ margin: 0, color: '#475569' }}>
+                            {language === 'mr'
+                              ? 'टीप: हे केवळ AI सल्लागार विश्लेषण आहे. अधिकृत निर्णय महानगरपालिका नियमांनुसार घेतला जातो. (confidence / subcategory / intent उपलब्ध नाही)'
+                              : language === 'hi'
+                                ? 'नोट: यह केवल AI सलाहकार विश्लेषण है। आधिकारिक निर्णय नगर पालिका नियमों के अनुसार लिया जाता है। (confidence / subcategory / intent उपलब्ध नहीं)'
+                                : 'Note: Advisory only. Official routing follows municipal policy. (Confidence, subcategory, and intent are not returned by /predict.)'}
+                          </p>
+                        </div>
+                      ) : (
+                        <p style={{ margin: 0, fontSize: '13px', color: '#475569' }}>
+                          {language === 'mr'
+                            ? 'तुमची तक्रार सुरक्षितपणे नोंदवली गेली आहे. AI विश्लेषण सध्या उपलब्ध नाही.'
+                            : language === 'hi'
+                              ? 'आपकी शिकायत सुरक्षित रूप से दर्ज हो गई है। AI विश्लेषण अभी उपलब्ध नहीं है।'
+                              : 'Your complaint is safely saved. GURU AI analysis is currently unavailable or disabled.'}
+                        </p>
+                      )}
+                    </div>
                   )}
                   {policySaveState?.status === 'saving' && (
                     <p role="status"><strong>{policyCopy.reviewTitle}:</strong> {policyCopy.policySavePending}</p>

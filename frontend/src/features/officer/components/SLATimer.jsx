@@ -1,26 +1,31 @@
 import React from 'react';
+import { classifySlaTier, getSlaTierMeta } from '../utils/slaHelpers.js';
 
-export default function SLATimer({ hoursRemaining, status }) {
-  if (status === 'Resolved' || status === 'Approved' || status === 'Rejected') {
-    return <span className="sla-ok">Completed</span>;
-  }
-  if (hoursRemaining <= 0) {
-    return (
-      <span className="sla-breach" aria-label={`SLA breached by ${Math.abs(hoursRemaining)} hours`}>
-        Breached ({Math.abs(hoursRemaining)}h ago)
-      </span>
-    );
-  }
-  if (hoursRemaining <= 8) {
-    return (
-      <span className="sla-warning" aria-label={`SLA warning: ${hoursRemaining} hours left`}>
-        {hoursRemaining}h left (Risk)
-      </span>
-    );
-  }
+export default function SLATimer({
+  hoursRemaining,
+  status,
+  severity,
+  escalationTier = null,
+  supervisorHours,
+  seniorHours,
+  warningHours,
+}) {
+  const tier = escalationTier || classifySlaTier({
+    hoursRemaining,
+    status,
+    severity,
+    supervisorHours,
+    seniorHours,
+    warningHours,
+  });
+  const meta = getSlaTierMeta(tier, hoursRemaining);
+
   return (
-    <span className="sla-ok" aria-label={`${hoursRemaining} hours remaining`}>
-      {hoursRemaining}h left
+    <span className={`sla-timer-wrap ${meta.className}`} aria-label={meta.ariaLabel}>
+      <span>{meta.label}</span>
+      {meta.badge && (
+        <span className={`sla-tier-badge is-${tier.toLowerCase()}`}>{meta.badge}</span>
+      )}
     </span>
   );
 }

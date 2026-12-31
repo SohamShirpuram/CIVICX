@@ -575,7 +575,20 @@ export default function TrackPage({
                         ) : (
                           <span className="field-hint">Image unavailable: {ev.fileName}</span>
                         )}
+                        <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '4px', alignItems: 'center' }}>
+                          <span className="field-hint" style={{ fontWeight: 700, textTransform: 'uppercase' }}>
+                            {ev.evidenceStage || 'GENERAL'}
+                          </span>
+                          {ev.contentSha256 && (
+                            <code className="field-hint" title={ev.contentSha256}>
+                              SHA256:{String(ev.contentSha256).slice(0, 12)}…
+                            </code>
+                          )}
+                        </div>
                         <div className="field-hint">{ev.fileName}</div>
+                        {ev.uploadedAt && (
+                          <div className="field-hint">Received: {String(ev.uploadedAt).slice(0, 16).replace('T', ' ')}</div>
+                        )}
                       </div>
                     ))}
                   </div>

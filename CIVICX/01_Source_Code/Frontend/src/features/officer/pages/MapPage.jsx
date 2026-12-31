@@ -1,12 +1,25 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import {
+  Button,
   Card,
   CardHeader,
+  Input,
   PageHeader,
   Select,
 } from '../../../components/ui/index.js';
+import {
+  buildHotspotQueryParams,
+  buildQueueDrillDownTarget,
+  formatHotspotRiskLabel,
+  hasVerifiedCoordinates,
+  HOTSPOT_DATE_WINDOWS,
+  HOTSPOT_SEVERITY_OPTIONS,
+  HOTSPOT_STATUS_OPTIONS,
+  normalizeHotspotsResponse,
+} from '../utils/hotspotHelpers.js';
+import RecurrenceInsightsPanel from '../components/RecurrenceInsightsPanel.jsx';
 
 const PRIORITY_COLORS = {
   Critical: '#C0392B',
@@ -42,9 +55,7 @@ function ComplaintMap({ complaints }) {
     map.addControl(new maplibregl.NavigationControl(), 'top-right');
 
     map.on('load', () => {
-      const geoComplaints = complaints.filter(
-        (c) => c.coordinates && typeof c.coordinates.lng === 'number' && typeof c.coordinates.lat === 'number'
-      );
+      const geoComplaints = complaints.filter(hasVerifiedCoordinates);
       map.addSource('complaints', {
         type: 'geojson',
         data: {
@@ -151,98 +162,322 @@ function ComplaintMap({ complaints }) {
   return <div ref={containerRef} className="complaint-map" aria-label="Complaint location map" />;
 }
 
-export default function MapPage({ complaints, departments = [], onOpenComplaint }) {
-  const [wardFilter, setWardFilter] = useState('All');
-  const [departmentFilter, setDepartmentFilter] = useState('All');
+export default function MapPage({
+  complaints = [],
+  departments = [],
+  officer = null,
+  onFetchHotspots = null,
+  onFetchRecurrence = null,
+  onFetchPatternComplaints = null,
+  onSubmitRecurrenceReview = null,
+  onOpenComplaint,
+  onDrillDownToQueue = null,
+}) {
+  const isAdmin = officer?.role === 'ROLE_ADMIN';
+  const [filters, setFilters] = useState({
+    windowDays: '30',
+    departmentCode: 'All',
+    categoryCode: '',
+    status: 'All',
+    severity: 'All',
+    wardNumber: 'All',
+    taluka: '',
+  });
+  const [hotspotState, setHotspotState] = useState({
+    status: onFetchHotspots ? 'loading' : 'idle',
+    data: normalizeHotspotsResponse(null),
+    error: '',
+  });
+  const [reloadTick, setReloadTick] = useState(0);
 
-  const wards = useMemo(
-    () => [...new Set(complaints.map((c) => c.citizenWard))],
-    [complaints]
-  );
+  const loadHotspots = useCallback(async (signal) => {
+    if (typeof onFetchHotspots !== 'function') return;
+    setHotspotState((prev) => ({ ...prev, status: 'loading', error: '' }));
+    try {
+      const params = buildHotspotQueryParams({
+        ...filters,
+        departmentCode: isAdmin ? filters.departmentCode : 'All',
+      });
+      const raw = await onFetchHotspots(params, { signal });
+      if (signal?.aborted) return;
+      setHotspotState({
+        status: 'ready',
+        data: normalizeHotspotsResponse(raw),
+        error: '',
+      });
+    } catch (err) {
+      if (signal?.aborted || err?.kind === 'cancelled') return;
+      setHotspotState((prev) => ({
+        ...prev,
+        status: 'error',
+        error: err?.message || 'Unable to load geographic hotspot aggregates.',
+      }));
+    }
+  }, [filters, isAdmin, onFetchHotspots]);
+
+  useEffect(() => {
+    if (typeof onFetchHotspots !== 'function') return undefined;
+    const controller = new AbortController();
+    loadHotspots(controller.signal);
+    return () => controller.abort();
+  }, [loadHotspots, reloadTick, onFetchHotspots]);
 
   const deptOptions = useMemo(
     () => (departments.length > 0 ? departments : [...new Set(complaints.map((c) => c.department))]),
     [departments, complaints]
   );
 
-  const filtered = useMemo(
+  const filteredComplaints = useMemo(
     () =>
       complaints.filter((c) => {
-        if (wardFilter !== 'All' && c.citizenWard !== wardFilter) return false;
-        if (departmentFilter !== 'All' && c.department !== departmentFilter) return false;
+        if (filters.wardNumber !== 'All' && String(c.wardNumber) !== String(filters.wardNumber)) return false;
+        if (isAdmin && filters.departmentCode !== 'All' && c.department !== filters.departmentCode) return false;
+        if (filters.status !== 'All' && c.rawStatus && c.rawStatus !== filters.status) return false;
         return true;
       }),
-    [complaints, wardFilter, departmentFilter]
+    [complaints, filters, isAdmin]
   );
 
-  const geocodedCount = filtered.filter(
-    (c) => c.coordinates && typeof c.coordinates.lng === 'number' && typeof c.coordinates.lat === 'number'
-  ).length;
+  const geocodedCount = filteredComplaints.filter(hasVerifiedCoordinates).length;
+  const hotspotData = hotspotState.data;
+  const wardOptions = Array.from({ length: 20 }, (_, i) => i + 1);
+
+  const handleResetFilters = () => {
+    setFilters({
+      windowDays: '30',
+      departmentCode: 'All',
+      categoryCode: '',
+      status: 'All',
+      severity: 'All',
+      wardNumber: 'All',
+      taluka: '',
+    });
+  };
 
   return (
-    <div>
+    <div className="hotspots-page">
       <PageHeader
-        title="Complaint Map"
-        description="Nanded Municipal area view (markers display only when verified GPS coordinates exist)"
+        title="Geographic Hotspots & Map"
+        description="Privacy-safe ward and taluka geographic summaries (K=3 aggregation; no fabricated coordinates or polygons)"
       />
 
-      <Card padding={false} className="map-filter-card">
-        <Select
-          className="officer-select"
-          aria-label="Filter by ward"
-          value={wardFilter}
-          onChange={(event) => setWardFilter(event.target.value)}
-        >
-          <option value="All">All Wards</option>
-          {wards.map((ward) => (
-            <option key={ward} value={ward}>{ward}</option>
-          ))}
-        </Select>
-        <Select
-          className="officer-select"
-          aria-label="Filter by department"
-          value={departmentFilter}
-          onChange={(event) => setDepartmentFilter(event.target.value)}
-        >
-          <option value="All">All Departments</option>
-          {deptOptions.map((dept) => (
-            <option key={dept} value={dept}>{dept}</option>
-          ))}
-        </Select>
+      <Card className="hotspot-filter-card" aria-label="Geographic hotspot filters">
+        <div className="hotspot-filter-grid">
+          <Select
+            className="officer-select"
+            aria-label="Date window"
+            value={filters.windowDays}
+            onChange={(e) => setFilters((prev) => ({ ...prev, windowDays: e.target.value }))}
+          >
+            {HOTSPOT_DATE_WINDOWS.map((opt) => (
+              <option key={opt.value} value={opt.value}>{opt.label}</option>
+            ))}
+          </Select>
+
+          {isAdmin && (
+            <Select
+              className="officer-select"
+              aria-label="Filter by department"
+              value={filters.departmentCode}
+              onChange={(e) => setFilters((prev) => ({ ...prev, departmentCode: e.target.value }))}
+            >
+              <option value="All">All Departments</option>
+              {deptOptions.map((dept) => (
+                <option key={dept} value={dept}>{dept}</option>
+              ))}
+            </Select>
+          )}
+
+          <Select
+            className="officer-select"
+            aria-label="Filter by ward"
+            value={filters.wardNumber}
+            onChange={(e) => setFilters((prev) => ({ ...prev, wardNumber: e.target.value }))}
+          >
+            <option value="All">All Wards (1–20)</option>
+            {wardOptions.map((w) => (
+              <option key={w} value={String(w)}>Ward {w}</option>
+            ))}
+          </Select>
+
+          <Select
+            className="officer-select"
+            aria-label="Filter by status"
+            value={filters.status}
+            onChange={(e) => setFilters((prev) => ({ ...prev, status: e.target.value }))}
+          >
+            <option value="All">All Statuses</option>
+            {HOTSPOT_STATUS_OPTIONS.map((st) => (
+              <option key={st} value={st}>{st}</option>
+            ))}
+          </Select>
+
+          <Select
+            className="officer-select"
+            aria-label="Filter by severity"
+            value={filters.severity}
+            onChange={(e) => setFilters((prev) => ({ ...prev, severity: e.target.value }))}
+          >
+            <option value="All">All Severities</option>
+            {HOTSPOT_SEVERITY_OPTIONS.map((sv) => (
+              <option key={sv} value={sv}>{sv}</option>
+            ))}
+          </Select>
+
+          <Input
+            type="text"
+            aria-label="Filter by taluka"
+            placeholder="Taluka (e.g. Nanded)"
+            value={filters.taluka}
+            onChange={(e) => setFilters((prev) => ({ ...prev, taluka: e.target.value }))}
+          />
+
+          <Input
+            type="text"
+            aria-label="Filter by category code"
+            placeholder="Category ID (e.g. C018)"
+            value={filters.categoryCode}
+            onChange={(e) => setFilters((prev) => ({ ...prev, categoryCode: e.target.value }))}
+          />
+
+          <div className="hotspot-filter-actions">
+            <Button type="button" variant="outline" onClick={handleResetFilters}>
+              Reset
+            </Button>
+            <Button type="button" onClick={() => setReloadTick((n) => n + 1)}>
+              Refresh
+            </Button>
+          </div>
+        </div>
       </Card>
 
-      {geocodedCount === 0 && (
-        <div
-          role="status"
-          style={{
-            padding: '10px 14px',
-            marginBottom: 14,
-            borderRadius: 8,
-            background: 'var(--gov-blue-soft)',
-            color: 'var(--gov-navy)',
-            fontSize: '0.88rem',
-          }}
-        >
-          Geocoded GPS coordinates and ward GeoJSON boundaries are not yet stored by the backend — no fabricated map markers are shown.
-        </div>
+      <div className="hotspot-privacy-banner" role="status">
+        <strong>Privacy &amp; Map Accuracy Notice:</strong> Ward and taluka counts are aggregated geographic summaries
+        (sensitive/misconduct cases excluded; buckets smaller than <strong>K={hotspotData.privacy.kThreshold}</strong> are suppressed).
+        {geocodedCount === 0 && (
+          <span> Official ward GeoJSON boundaries and street-level GPS coordinates are not stored by the backend — no fabricated pins or polygons are rendered.</span>
+        )}
+      </div>
+
+      {hotspotState.status === 'error' && (
+        <Card className="hotspot-error-card" role="alert">
+          <div className="hotspot-error-row">
+            <span>{hotspotState.error}</span>
+            <Button type="button" variant="outline" onClick={() => setReloadTick((n) => n + 1)}>
+              Retry
+            </Button>
+          </div>
+        </Card>
       )}
 
-      <div className="map-page-grid">
+      <div className="hotspot-kpi-strip" aria-label="Hotspot aggregate totals">
+        <Card className="hotspot-kpi-card">
+          <span className="hotspot-kpi-label">Published Cases (≥ K={hotspotData.privacy.kThreshold})</span>
+          <strong className="hotspot-kpi-value">{hotspotData.totals.publishedComplaints}</strong>
+        </Card>
+        <Card className="hotspot-kpi-card">
+          <span className="hotspot-kpi-label">Open Complaints</span>
+          <strong className="hotspot-kpi-value">{hotspotData.totals.openComplaints}</strong>
+        </Card>
+        <Card className="hotspot-kpi-card">
+          <span className="hotspot-kpi-label">SLA At Risk</span>
+          <strong className="hotspot-kpi-value is-risk">{hotspotData.totals.slaAtRiskComplaints}</strong>
+        </Card>
+        <Card className="hotspot-kpi-card">
+          <span className="hotspot-kpi-label">Suppressed Buckets (&lt; K={hotspotData.privacy.kThreshold})</span>
+          <strong className="hotspot-kpi-value">{hotspotData.privacy.suppressedBucketCount}</strong>
+        </Card>
+      </div>
+
+      <div className="hotspot-panels-grid">
+        <Card aria-label="Ranked geographic hotspots">
+          <CardHeader
+            title="Ranked Geographic Hotspots"
+            description="Ordered by SLA-at-risk, open volume, and total published count"
+          />
+          {hotspotState.status === 'loading' && (
+            <p className="hotspot-muted">Loading hotspot aggregates…</p>
+          )}
+          {hotspotState.status !== 'loading' && hotspotData.rankedHotspots.length === 0 && (
+            <p className="hotspot-muted">
+              No ward/taluka buckets meet the privacy threshold (K={hotspotData.privacy.kThreshold}) for the selected filters.
+            </p>
+          )}
+          {hotspotData.rankedHotspots.length > 0 && (
+            <div className="hotspot-ranked-list">
+              {hotspotData.rankedHotspots.map((row, idx) => (
+                <div key={`${row.wardNumber ?? 'u'}-${row.taluka}`} className={`hotspot-ranked-row is-${row.riskLevel}`}>
+                  <div className="hotspot-ranked-main">
+                    <span className="hotspot-rank-num">#{idx + 1}</span>
+                    <div>
+                      <strong>{row.wardLabel} · {row.taluka}</strong>
+                      <div className="hotspot-meta">
+                        <span>{row.total} total</span>
+                        <span>{row.open} open</span>
+                        <span>{row.slaAtRisk} SLA risk</span>
+                        <span>{row.resolved} resolved</span>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="hotspot-ranked-actions">
+                    <span className={`hotspot-risk-badge is-${row.riskLevel}`}>
+                      {formatHotspotRiskLabel(row.riskLevel)}
+                    </span>
+                    {typeof onDrillDownToQueue === 'function' && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => onDrillDownToQueue(buildQueueDrillDownTarget(row))}
+                      >
+                        View in Queue
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </Card>
+
+        <Card aria-label="Ward and taluka hotspot matrix">
+          <CardHeader
+            title="Ward / Taluka Summary Matrix"
+            description="Published aggregate density cells (no PII or street addresses)"
+          />
+          {hotspotData.wardTalukaMatrix.length === 0 ? (
+            <p className="hotspot-muted">No published matrix cells for the selected date window.</p>
+          ) : (
+            <div className="heatmap-grid">
+              {hotspotData.wardTalukaMatrix.map((cell) => (
+                <div key={`${cell.wardNumber ?? 'u'}-${cell.taluka}`} className={`heatmap-cell heatmap-${cell.riskLevel}`}>
+                  <strong style={{ fontSize: '0.88rem' }}>{cell.wardLabel}</strong>
+                  <small style={{ color: 'var(--text-muted)' }}>{cell.taluka}</small>
+                  <span style={{ fontSize: '1.15rem', fontWeight: 700 }}>{cell.total} cases</span>
+                  <span style={{ fontSize: '0.75rem', fontWeight: 700 }}>
+                    {cell.open} open · {cell.slaAtRisk} SLA risk
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </Card>
+      </div>
+
+      <div className="map-page-grid" style={{ marginTop: 20 }}>
         <Card padding={false} className="map-panel" aria-label="Complaint map">
-          <ComplaintMap complaints={filtered} />
+          <ComplaintMap complaints={filteredComplaints} />
         </Card>
         <Card className="map-results" aria-label="Filtered complaint locations">
           <CardHeader
             title="Authorized Complaints"
-            action={<span className="gov-badge badge-submitted">{filtered.length} total</span>}
+            action={<span className="gov-badge badge-submitted">{filteredComplaints.length} total</span>}
           />
           <div className="map-result-list">
-            {filtered.length === 0 && (
-              <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: '0.88rem' }}>
-                No complaints match the current filter.
-              </p>
+            {filteredComplaints.length === 0 && (
+              <p className="hotspot-muted">No complaints match the current filter.</p>
             )}
-            {filtered.map((c) => (
+            {filteredComplaints.map((c) => (
               <button
                 type="button"
                 key={c.id}
@@ -263,6 +498,22 @@ export default function MapPage({ complaints, departments = [], onOpenComplaint 
           </div>
         </Card>
       </div>
+
+      <RecurrenceInsightsPanel
+        isAdmin={isAdmin}
+        departments={deptOptions}
+        onFetchRecurrence={onFetchRecurrence}
+        onFetchPatternComplaints={onFetchPatternComplaints}
+        onSubmitReview={onSubmitRecurrenceReview}
+        onOpenComplaint={onOpenComplaint}
+        defaultWindowDays={filters.windowDays}
+        externalFilters={{
+          departmentCode: filters.departmentCode,
+          categoryCode: filters.categoryCode,
+          wardNumber: filters.wardNumber,
+          taluka: filters.taluka,
+        }}
+      />
     </div>
   );
 }

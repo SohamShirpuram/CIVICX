@@ -1,7 +1,6 @@
-# Netlify Deployment Configuration — JANA SEVA 3.0 Frontend
-# Production / Deploy Branch: feature/authentication-layer
-# Same-origin proxy forwards /api/v1/* to the Render backend so HttpOnly + SameSite=Strict
-# refresh cookies, Authorization: Bearer headers, and CSRF headers work securely.
+# Netlify Deployment Preparation — JANA SEVA 3.0 Frontend
+# NOTE: Do NOT deploy until backend CORS, final origin, and cookie/proxy
+#       strategy are verified with the backend team.
 
 [build]
   base = "frontend"
@@ -12,27 +11,30 @@
   VITE_API_BASE_URL = ""
   VITE_DEV_MOCK_MODE = "false"
 
-[context."feature/authentication-layer".environment]
-  VITE_API_BASE_URL = ""
-  VITE_DEV_MOCK_MODE = "false"
-
+# Keep API requests same-origin so HttpOnly + SameSite=Lax/Strict cookies work.
 [[redirects]]
   from = "/api/v1/*"
   to = "https://guru-qyaw.onrender.com/api/v1/:splat"
   status = 200
   force = true
 
-# Never intercept legitimate /api requests with SPA fallback.
+# Never intercept legitimate /api requests or PWA control files with SPA fallback.
 [[redirects]]
   from = "/*"
   to = "/index.html"
   status = 200
 
 [[headers]]
-  for = "/api/v1/*"
+  for = "/sw.js"
   [headers.values]
-    Cache-Control = "no-store, no-cache, must-revalidate"
-    Pragma = "no-cache"
+    Cache-Control = "no-cache, no-store, must-revalidate"
+    X-Content-Type-Options = "nosniff"
+
+[[headers]]
+  for = "/manifest.webmanifest"
+  [headers.values]
+    Cache-Control = "no-cache"
+    Content-Type = "application/manifest+json; charset=utf-8"
 
 [[headers]]
   for = "/*"
@@ -40,6 +42,6 @@
     X-Content-Type-Options = "nosniff"
     X-Frame-Options = "DENY"
     Referrer-Policy = "strict-origin-when-cross-origin"
-    Permissions-Policy = "microphone=(self), geolocation=(self), camera=(), payment=()"
+    Permissions-Policy = "camera=(self), microphone=(self), geolocation=(self), payment=(), usb=(), magnetometer=(), gyroscope=(), accelerometer=(), browsing-topics=()"
     Strict-Transport-Security = "max-age=31536000; includeSubDomains"
-    Content-Security-Policy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.tile.openstreetmap.org; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+    Content-Security-Policy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https://tile.openstreetmap.org; connect-src 'self' https://tile.openstreetmap.org; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"

@@ -10,7 +10,7 @@ import OfficerHeader from './components/OfficerHeader.jsx';
 import OfficerSidebar from './components/OfficerSidebar.jsx';
 import UIStateView from './components/UIStateView.jsx';
 import { getTranslator } from './i18n/translations.js';
-import { canAccessPage, formatRoleLabel } from './utils/rbac.js';
+import { canAccessPage, formatRoleLabel, getWorkspaceScopeDescriptor } from './utils/rbac.js';
 import AssignmentsPage from './pages/AssignmentsPage.jsx';
 import DashboardHome from './pages/DashboardHome.jsx';
 import IncidentsPage from './pages/IncidentsPage.jsx';
@@ -22,9 +22,12 @@ import WorkOrdersPage from './pages/WorkOrdersPage.jsx';
 import { normalizeOfficerActor, officerApi } from './services/officerApi.js';
 import './styles/officer.css';
 import '../../components/ui/ui.css';
+import '../../styles/responsive-system.css';
 import { PageTransition } from '../../components/ui/index.js';
 
 const AnalyticsPage = lazy(() => import('./pages/AnalyticsPage.jsx'));
+const AdminConsolePage = lazy(() => import('./pages/AdminConsolePage.jsx'));
+const CollectorConsolePage = lazy(() => import('./pages/CollectorConsolePage.jsx'));
 const MapPage = lazy(() => import('./pages/MapPage.jsx'));
 
 const EMPTY_ANALYTICS = {
@@ -50,14 +53,15 @@ const EMPTY_ANALYTICS = {
   wards: [],
 };
 
-export default function OfficerApp() {
+export default function OfficerApp({ initialPage = 'dashboard', initialLoginMode = 'officer' }) {
+  const [loginMode, setLoginMode] = useState(initialLoginMode || 'officer');
   const [officer, setOfficer] = useState(null);
   const [citizenBlocked, setCitizenBlocked] = useState(false);
   const [bootstrapping, setBootstrapping] = useState(true);
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState('');
 
-  const [activePage, setActivePage] = useState('dashboard');
+  const [activePage, setActivePage] = useState(initialPage || 'dashboard');
   const [selectedComplaint, setSelectedComplaint] = useState(null);
   const [complaintInitialFilter, setComplaintInitialFilter] = useState('All');
   const [complaintInitialSearch, setComplaintInitialSearch] = useState('');
@@ -147,8 +151,16 @@ export default function OfficerApp() {
         if (principal) {
           setCitizenBlocked(false);
           setOfficer(principal);
-          setActiveDepartment(principal.role === 'ROLE_ADMIN' ? 'All Departments' : principal.department);
-          await loadWorkspaceData();
+          const isCol = principal.role === 'ROLE_COLLECTOR';
+          const isAdm = principal.role === 'ROLE_ADMIN';
+          setActiveDepartment(isAdm || isCol ? 'All Departments' : principal.department);
+          if (isCol) {
+            setActivePage('collector_portal');
+            setUiState('ready');
+          } else {
+            setActivePage(initialPage && canAccessPage(principal.role, initialPage) ? initialPage : 'dashboard');
+            await loadWorkspaceData();
+          }
         } else if (session?.authenticated && session?.role === 'ROLE_CITIZEN') {
           setCitizenBlocked(true);
           setOfficer(null);
@@ -200,9 +212,16 @@ export default function OfficerApp() {
         throw new Error('This account is not authorized for the Officer Portal.');
       }
       setOfficer(loggedInOfficer);
-      setActiveDepartment(loggedInOfficer.role === 'ROLE_ADMIN' ? 'All Departments' : loggedInOfficer.department);
-      setActivePage('dashboard');
-      await loadWorkspaceData();
+      const isCol = loggedInOfficer.role === 'ROLE_COLLECTOR';
+      const isAdm = loggedInOfficer.role === 'ROLE_ADMIN';
+      setActiveDepartment(isAdm || isCol ? 'All Departments' : loggedInOfficer.department);
+      if (isCol) {
+        setActivePage('collector_portal');
+        setUiState('ready');
+      } else {
+        setActivePage(initialPage && canAccessPage(loggedInOfficer.role, initialPage) ? initialPage : 'dashboard');
+        await loadWorkspaceData();
+      }
     } catch (err) {
       setAuthError(err?.message || 'Invalid staff credentials.');
       throw err;
@@ -267,6 +286,20 @@ export default function OfficerApp() {
           version,
           remarks: payload.remarks,
           evidenceFile: payload.evidenceFile,
+          beforeEvidenceFile: payload.beforeEvidenceFile,
+          capturedAt: payload.capturedAt,
+          latitude: payload.latitude,
+          longitude: payload.longitude,
+          accuracyMeters: payload.accuracyMeters,
+        });
+      } else if (actionKey === 'UPLOAD_BEFORE_EVIDENCE') {
+        await officerApi.uploadFieldEvidence(referenceId, {
+          stage: 'BEFORE',
+          file: payload.evidenceFile,
+          capturedAt: payload.capturedAt,
+          latitude: payload.latitude,
+          longitude: payload.longitude,
+          accuracyMeters: payload.accuracyMeters,
         });
       } else if (actionKey === 'APPROVE_REVIEW' || actionKey === 'Approve') {
         await officerApi.submitHumanReview(referenceId, {
@@ -307,16 +340,19 @@ export default function OfficerApp() {
         handleSessionExpired();
         return false;
       }
+      const message = err?.code === 'STALE_VERSION' || err?.status === 409
+        ? (err?.message || 'Complaint was updated elsewhere. Refreshing latest data…')
+        : (err?.message || `Action "${actionKey}" failed.`);
       if (err?.code === 'STALE_VERSION' || err?.status === 409) {
-        showToast(err?.message || 'Complaint was updated elsewhere. Refreshing latest data…');
+        showToast(message);
         const bundle = await loadWorkspaceData();
         if (activePage === 'complaint_detail') {
           await handleOpenComplaint(referenceId, bundle?.assignableOfficers || assignableOfficers);
         }
       } else {
-        showToast(err?.message || `Action "${actionKey}" failed.`);
+        showToast(message);
       }
-      return false;
+      return message;
     } finally {
       setActionSubmitting(false);
     }
@@ -392,10 +428,15 @@ export default function OfficerApp() {
   if (!officer) {
     return (
       <LoginPage
+        loginMode={loginMode}
+        onChangeLoginMode={(nextMode) => {
+          setLoginMode(nextMode);
+          setAuthError('');
+        }}
         onLogin={handleLogin}
         loading={authLoading}
         externalError={authError}
-        onBackToCitizen={() => { window.location.href = '/'; }}
+        onBackToCitizen={() => { window.location.assign('/'); }}
       />
     );
   }
@@ -410,6 +451,28 @@ export default function OfficerApp() {
     isAdmin && activeDepartment !== 'All Departments'
       ? complaints.filter((c) => c.departmentCode === activeDepartment)
       : complaints;
+  const isDeptScopedAdminView = isAdmin && activeDepartment !== 'All Departments';
+  const visibleAnalytics = isDeptScopedAdminView
+    ? {
+        ...analytics,
+        scopedToDepartment: activeDepartment,
+        total: visibleComplaints.length,
+        resolved: visibleComplaints.filter((c) => c.rawStatus === 'RESOLVED').length,
+        rejected: visibleComplaints.filter((c) => c.rawStatus === 'REJECTED').length,
+        active: visibleComplaints.filter((c) => c.rawStatus !== 'RESOLVED' && c.rawStatus !== 'REJECTED').length,
+        pendingApprovals: visibleComplaints.filter((c) => c.requiresHumanReview && c.humanReviewStatus === 'PENDING').length,
+        humanAttentionCount: visibleComplaints.filter((c) => c.humanAttentionRequired).length,
+        slaAtRiskCount: visibleComplaints.filter(
+          (c) => c.rawStatus !== 'RESOLVED' && c.rawStatus !== 'REJECTED' && c.slaHoursRemaining != null && c.slaHoursRemaining <= 24
+        ).length,
+        avgResolutionHours: null,
+        resolutionRate: visibleComplaints.length > 0
+          ? Math.round((visibleComplaints.filter((c) => c.rawStatus === 'RESOLVED').length * 100) / visibleComplaints.length)
+          : 0,
+        departmentWorkload: (analytics.departmentWorkload || []).filter((d) => d.department === activeDepartment),
+        departmentRanking: (analytics.departmentRanking || []).filter((d) => d.department === activeDepartment),
+      }
+    : analytics;
   const pendingApprovalsCount = visibleComplaints.filter(
     (c) => c.requiresHumanReview && c.humanReviewStatus === 'PENDING'
   ).length;
@@ -432,6 +495,7 @@ export default function OfficerApp() {
         <ComplaintDetail
           complaint={selectedComplaint}
           officerRole={officer.role}
+          currentOfficer={officer}
           assignableOfficers={assignableOfficers}
           departments={departments}
           submitting={actionSubmitting}
@@ -447,8 +511,10 @@ export default function OfficerApp() {
           <DashboardHome
             officer={officer}
             complaints={visibleComplaints}
-            notifications={notifications}
-            analytics={analytics}
+            notifications={isDeptScopedAdminView
+              ? notifications.filter((n) => visibleComplaints.some((c) => c.referenceId === n.complaintId))
+              : notifications}
+            analytics={visibleAnalytics}
             t={t}
             onNavigate={navigateToPage}
             onOpenComplaint={handleOpenComplaint}
@@ -511,20 +577,61 @@ export default function OfficerApp() {
         );
       case 'assignments':
         return (
-          <AssignmentsPage complaints={visibleComplaints} onOpenComplaint={handleOpenComplaint} />
+          <AssignmentsPage
+            complaints={visibleComplaints}
+            loading={uiState === 'loading'}
+            onOpenComplaint={handleOpenComplaint}
+          />
         );
       case 'work_orders':
         return (
-          <WorkOrdersPage workOrders={workOrders} onOpenComplaint={handleOpenComplaint} />
+          <WorkOrdersPage
+            workOrders={workOrders}
+            loading={uiState === 'loading'}
+            onOpenComplaint={handleOpenComplaint}
+          />
+        );
+      case 'admin_portal':
+        return (
+          <AdminConsolePage
+            officer={officer}
+            complaints={complaints}
+            departments={departments}
+            analytics={analytics}
+            api={officerApi}
+            onOpenComplaint={handleOpenComplaint}
+            onOpenLegacyAdmin={() => window.location.assign('/admin/datasets')}
+          />
+        );
+      case 'collector_portal':
+        return (
+          <CollectorConsolePage
+            officer={officer}
+            api={officerApi}
+          />
         );
       case 'analytics':
-        return <AnalyticsPage analytics={analytics} />;
+        return <AnalyticsPage analytics={visibleAnalytics} />;
       case 'map':
         return (
           <MapPage
             complaints={visibleComplaints}
             departments={departments.map((d) => d.code)}
+            officer={officer}
+            onFetchHotspots={(params, options) => officerApi.fetchHotspots(params, options)}
+            onFetchRecurrence={(params, options) => officerApi.fetchRecurrence(params, options)}
+            onFetchPatternComplaints={(patternId, params, options) =>
+              officerApi.fetchRecurrenceComplaints(patternId, params, options)
+            }
+            onSubmitRecurrenceReview={(patternId, payload) =>
+              officerApi.reviewRecurrenceHypothesis(patternId, payload)
+            }
             onOpenComplaint={handleOpenComplaint}
+            onDrillDownToQueue={({ statusFilter = 'All', search = '' }) => {
+              setComplaintInitialFilter(statusFilter);
+              setComplaintInitialSearch(search);
+              setActivePage('complaints');
+            }}
           />
         );
       case 'notifications':
@@ -649,6 +756,7 @@ export default function OfficerApp() {
               )}
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <span className="workspace-scope-pill">{getWorkspaceScopeDescriptor(officer).badge}</span>
               <span className="gov-badge badge-submitted">{formatRoleLabel(officer.role)}</span>
               <button
                 type="button"

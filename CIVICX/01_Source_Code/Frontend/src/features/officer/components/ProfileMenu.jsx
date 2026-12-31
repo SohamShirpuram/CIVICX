@@ -54,9 +54,30 @@ export default function ProfileMenu({ officer, onNavigate, onLogout }) {
           <div className="profile-dropdown-header">
             <div style={{ fontWeight: 700, fontSize: '0.92rem' }}>{officer.name}</div>
             <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-              {officer.designation}
+              {officer.role} · {officer.employeeId}
             </div>
+            {officer.departmentCode && (
+              <div style={{ fontSize: '0.76rem', color: 'var(--gov-navy)', marginTop: 2 }}>
+                Department: {officer.departmentCode.replace(/_/g, ' ')}
+              </div>
+            )}
+            {officer.email && (
+              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: 2 }}>
+                {officer.email}
+              </div>
+            )}
           </div>
+          <button
+            type="button"
+            role="menuitem"
+            className="profile-dropdown-item"
+            onClick={() => {
+              setOpen(false);
+              if (typeof window !== 'undefined') window.location.assign('/');
+            }}
+          >
+            🏠 Public Homepage
+          </button>
           <button
             type="button"
             role="menuitem"

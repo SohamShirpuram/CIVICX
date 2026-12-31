@@ -51,7 +51,15 @@ export default function OfficerHeader({
           </div>
           <div className="officer-brand-text">
             <span className="officer-brand-title">{t?.brandTitle || 'नांदेड वाघाळा शहर महानगरपालिका, नांदेड'}</span>
-            <span className="officer-brand-subtitle">{t?.brandSubtitle || 'Officer Grievance Portal'}</span>
+            <span className="officer-brand-subtitle">
+              {officer?.role === 'ROLE_COLLECTOR'
+                ? 'Nanded SevaSetu – Collector Executive Portal'
+                : officer?.role === 'ROLE_ADMIN'
+                  ? 'Nanded SevaSetu – Central Admin Portal'
+                  : officer?.departmentCode
+                    ? `Nanded SevaSetu – ${officer.departmentCode.replace(/_/g, ' ')} Department`
+                    : (t?.brandSubtitle || 'Officer Grievance Portal')}
+            </span>
           </div>
         </div>
       </div>

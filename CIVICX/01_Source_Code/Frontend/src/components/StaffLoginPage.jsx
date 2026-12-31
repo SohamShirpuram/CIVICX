@@ -6,7 +6,6 @@ import { ROUTES } from '../navigation.js';
 export default function StaffLoginPage({ onLoginSuccess, onNavigate }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [mfaCode, setMfaCode] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
@@ -15,14 +14,13 @@ export default function StaffLoginPage({ onLoginSuccess, onNavigate }) {
     setErrorMsg('');
     setIsLoading(true);
     try {
-      const res = await loginStaff({ email: email.trim(), password, mfaCode: mfaCode.trim() });
+      const res = await loginStaff({ email: email.trim(), password });
       setPassword('');
-      setMfaCode('');
       if (onLoginSuccess) {
         await onLoginSuccess(res);
       }
     } catch (err) {
-      setErrorMsg(getApiErrorMessage(err, 'Invalid staff credentials or MFA code.'));
+      setErrorMsg(getApiErrorMessage(err, 'Invalid staff credentials.'));
     } finally {
       setIsLoading(false);
     }
@@ -62,20 +60,6 @@ export default function StaffLoginPage({ onLoginSuccess, onNavigate }) {
               type="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              required
-            />
-          </div>
-          <div className="form-group">
-            <label htmlFor="staffMfaCode">Authenticator (TOTP) Code</label>
-            <input
-              id="staffMfaCode"
-              type="text"
-              inputMode="numeric"
-              pattern="[0-9]{6}"
-              maxLength={6}
-              value={mfaCode}
-              onChange={(e) => setMfaCode(e.target.value)}
-              placeholder="6-digit MFA code"
               required
             />
           </div>

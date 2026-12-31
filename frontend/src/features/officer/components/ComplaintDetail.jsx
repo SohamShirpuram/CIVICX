@@ -8,7 +8,9 @@ import {
 import { officerApi } from '../services/officerApi.js';
 import AIRecommendationCard from './AIRecommendationCard.jsx';
 import ConfirmActionModal from './ConfirmActionModal.jsx';
+import ComplaintSlaCard from './ComplaintSlaCard.jsx';
 import DepartmentDependenciesCard from './DepartmentDependenciesCard.jsx';
+import GuruAiAdvisoryCard from './GuruAiAdvisoryCard.jsx';
 import { MapPinIcon } from './Icons.jsx';
 import PriorityBadge from './PriorityBadge.jsx';
 import SLATimer from './SLATimer.jsx';
@@ -17,6 +19,7 @@ import StatusBadge from './StatusBadge.jsx';
 export default function ComplaintDetail({
   complaint,
   officerRole = 'ROLE_OFFICER',
+  currentOfficer = null,
   assignableOfficers = [],
   departments = [],
   submitting = false,
@@ -24,6 +27,7 @@ export default function ComplaintDetail({
   onPerformAction,
 }) {
   const [pendingAction, setPendingAction] = useState(null);
+  const [modalActionError, setModalActionError] = useState('');
   const [attachmentItems, setAttachmentItems] = useState([]);
   const [isLoadingAttachments, setIsLoadingAttachments] = useState(false);
   const [evidenceItems, setEvidenceItems] = useState([]);
@@ -32,6 +36,13 @@ export default function ComplaintDetail({
   const [ragLoading, setRagLoading] = useState(false);
   const [ragError, setRagError] = useState('');
   const [ragReloadKey, setRagReloadKey] = useState(0);
+  const [guruAiData, setGuruAiData] = useState(null);
+  const [guruAiLoading, setGuruAiLoading] = useState(false);
+  const [guruAiError, setGuruAiError] = useState('');
+  const [guruAiReloadKey, setGuruAiReloadKey] = useState(0);
+  const [relationshipData, setRelationshipData] = useState(null);
+  const [dependencyData, setDependencyData] = useState(null);
+  const [relationshipError, setRelationshipError] = useState('');
   const [downloadError, setDownloadError] = useState('');
   const attUrlsRef = useRef([]);
   const evUrlsRef = useRef([]);
@@ -150,6 +161,58 @@ export default function ComplaintDetail({
       });
     return () => controller.abort();
   }, [complaint?.referenceId, ragReloadKey]);
+
+  useEffect(() => {
+    setGuruAiData(null);
+    setGuruAiError('');
+    if (!complaint?.referenceId || typeof officerApi.fetchGuruAiAdvisory !== 'function') {
+      setGuruAiLoading(false);
+      return undefined;
+    }
+    const controller = new AbortController();
+    setGuruAiLoading(true);
+    officerApi
+      .fetchGuruAiAdvisory(complaint.referenceId, { signal: controller.signal })
+      .then((res) => {
+        if (!controller.signal.aborted) {
+          setGuruAiData(res);
+          setGuruAiLoading(false);
+        }
+      })
+      .catch((err) => {
+        if (controller.signal.aborted || err?.kind === 'cancelled') return;
+        setGuruAiError(err?.message || 'Could not load GURU AI advisory record.');
+        setGuruAiLoading(false);
+      });
+    return () => controller.abort();
+  }, [complaint?.referenceId, guruAiReloadKey]);
+
+  useEffect(() => {
+    setRelationshipData(null);
+    setDependencyData(null);
+    setRelationshipError('');
+    if (!complaint?.referenceId || typeof officerApi.fetchComplaintRelationships !== 'function') {
+      return undefined;
+    }
+    const controller = new AbortController();
+    Promise.all([
+      officerApi.fetchComplaintRelationships(complaint.referenceId, { signal: controller.signal }),
+      typeof officerApi.fetchWorkOrderDependencies === 'function'
+        ? officerApi.fetchWorkOrderDependencies(complaint.referenceId, { signal: controller.signal }).catch(() => null)
+        : Promise.resolve(null),
+    ])
+      .then(([relRes, depRes]) => {
+        if (!controller.signal.aborted) {
+          setRelationshipData(relRes);
+          setDependencyData(depRes);
+        }
+      })
+      .catch((err) => {
+        if (controller.signal.aborted || err?.kind === 'cancelled') return;
+        setRelationshipError(err?.message || 'Unable to load relationships');
+      });
+    return () => controller.abort();
+  }, [complaint?.referenceId, complaint?.version]);
 
   if (!complaint) return null;
 
@@ -407,9 +470,19 @@ export default function ComplaintDetail({
                         {ev.error || 'Preview unavailable'}
                       </div>
                     )}
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginTop: 4 }}>
+                      <span className={`gov-badge ${ev.evidenceStage === 'BEFORE' ? 'badge-submitted' : ev.evidenceStage === 'AFTER' ? 'badge-resolved' : 'badge-in_progress'}`} style={{ fontSize: '0.7rem' }}>
+                        {ev.evidenceStage || 'GENERAL'}
+                      </span>
+                      {ev.contentSha256 && (
+                        <code style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }} title={ev.contentSha256}>
+                          SHA256:{String(ev.contentSha256).slice(0, 12)}…
+                        </code>
+                      )}
+                    </div>
                     <strong style={{ fontSize: '0.82rem', wordBreak: 'break-word' }}>{ev.fileName}</strong>
                     <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                      Uploaded: {ev.uploadedAt}
+                      Received: {ev.uploadedAt}
                     </span>
                   </div>
                 ))}
@@ -469,7 +542,29 @@ export default function ComplaintDetail({
             onRetryRag={() => setRagReloadKey((k) => k + 1)}
           />
 
-          <DepartmentDependenciesCard complaint={complaint} />
+          <GuruAiAdvisoryCard
+            advisory={guruAiData}
+            loading={guruAiLoading}
+            error={guruAiError}
+            onRetry={() => setGuruAiReloadKey((k) => k + 1)}
+            onSaveOverride={async (payload) => {
+              await officerApi.recordGuruAiOverride(complaint.referenceId, payload);
+              setGuruAiReloadKey((k) => k + 1);
+            }}
+          />
+
+          <ComplaintSlaCard
+            referenceId={complaint.referenceId}
+            complaintStatus={complaint.rawStatus}
+            api={officerApi}
+          />
+
+          <DepartmentDependenciesCard
+            complaint={complaint}
+            relationshipData={relationshipData}
+            dependencyData={dependencyData}
+            relationshipError={relationshipError}
+          />
 
           <Card aria-label="Action History Timeline">
             <CardHeader title="Official Audit & Status Timeline" />
@@ -497,6 +592,8 @@ export default function ComplaintDetail({
         isOpen={Boolean(pendingAction)}
         actionLabel={pendingAction?.label || ''}
         complaintId={complaint.referenceId}
+        complaint={complaint}
+        currentOfficer={currentOfficer}
         requiresAssignee={Boolean(pendingAction?.requiresAssignee)}
         requiresDepartment={Boolean(pendingAction?.requiresDepartment)}
         requiresEvidence={Boolean(pendingAction?.requiresEvidence)}
@@ -504,11 +601,20 @@ export default function ComplaintDetail({
         freshEvidenceHint={Boolean(complaint.requiresFreshResolutionEvidence)}
         assignableOfficers={assignableOfficers}
         departments={departments}
+        actionError={modalActionError}
         submitting={submitting}
-        onCancel={() => setPendingAction(null)}
+        onCancel={() => {
+          setModalActionError('');
+          setPendingAction(null);
+        }}
         onConfirm={async (payload) => {
-          const ok = await onPerformAction(complaint, pendingAction.key, payload);
-          if (ok) setPendingAction(null);
+          setModalActionError('');
+          const result = await onPerformAction(complaint, pendingAction.key, payload);
+          if (result === true) {
+            setPendingAction(null);
+          } else if (typeof result === 'string' && result) {
+            setModalActionError(result);
+          }
         }}
       />
     </div>

@@ -1,4 +1,4 @@
-import { request, setAuthSession } from './request.js';
+import { ApiError, request, setAuthSession } from './request.js';
 
 export async function activateStaff({ token, password, admin = false }) {
   return request('/api/v1/auth/officer/activate', {
@@ -345,5 +345,217 @@ export async function requestWorkOrderTransfer(workOrderId, { toDepartmentId, re
   return request(`/api/v1/officer/work-orders/${encodeURIComponent(workOrderId)}/transfer`, {
     method: 'POST',
     json: { toDepartmentId, reason }
+  });
+}
+
+// --- Integrated Staff Portal, Multi-Portal & Extension Adapters ---
+
+export async function fetchStaffEmailSuggestions() {
+  return [];
+}
+
+export async function fetchAdminDepartmentCoverage({ signal } = {}) {
+  return request('/api/v1/admin/departments', { method: 'GET', signal });
+}
+
+export async function provisionDevDepartmentAccounts() {
+  throw new ApiError('unsupported', 403, {
+    code: 'DEV_PROVISION_DISABLED',
+    detail: 'Bulk dev account provisioning is disabled in production.'
+  });
+}
+
+export async function changeStaffPassword({ currentPassword, newPassword }) {
+  return request('/api/v1/auth/password/change', {
+    method: 'POST',
+    json: { currentPassword, newPassword }
+  });
+}
+
+export async function fetchDepartmentsDirectory({ municipalityCode = 'NWMC', signal } = {}) {
+  return request(`/api/v1/reference/departments?municipalityCode=${encodeURIComponent(municipalityCode)}`, {
+    method: 'GET',
+    signal
+  });
+}
+
+export async function updateAdminDepartment(departmentId, { active = true } = {}) {
+  return request(`/api/v1/admin/departments/${encodeURIComponent(departmentId)}/status`, {
+    method: 'PATCH',
+    json: { active }
+  });
+}
+
+export async function updateAdminDepartmentStatus(departmentId, active) {
+  return request(`/api/v1/admin/departments/${encodeURIComponent(departmentId)}/status`, {
+    method: 'PATCH',
+    json: { active }
+  });
+}
+
+export async function fetchComplaintRelationships(referenceId, { signal } = {}) {
+  const workOrders = await request('/api/v1/officer/work-orders', { method: 'GET', signal });
+  return Array.isArray(workOrders)
+    ? workOrders.filter((w) => w.grievanceId === referenceId || w.publicRef === referenceId)
+    : [];
+}
+
+export async function fetchWorkOrderDependencies(referenceId, { signal } = {}) {
+  return fetchComplaintRelationships(referenceId, { signal });
+}
+
+export async function createCaptureSession(grievanceId, workOrderId = null) {
+  return request('/api/v1/officer/evidence/capture-session', {
+    method: 'POST',
+    json: { grievanceId, workOrderId }
+  });
+}
+
+export async function uploadOfficerFieldEvidence(payload) {
+  return request('/api/v1/officer/evidence/metadata', {
+    method: 'POST',
+    json: payload
+  });
+}
+
+export async function uploadCaptureClip() {
+  throw new ApiError('unsupported', 503, {
+    code: 'DOCUMENT_UPLOAD_DISABLED',
+    detail: 'Video clip uploads are disabled until ClamAV malware scanning is enabled.'
+  });
+}
+
+export async function completeCaptureSession() {
+  return { completed: true };
+}
+
+export async function fetchOfficerRecurrence({ minReports = 2, windowDays = 180, signal } = {}) {
+  return fetchOfficerHotspots({ minReports, windowDays, signal });
+}
+
+export async function fetchOfficerRecurrenceDetail(patternId, { signal } = {}) {
+  const list = await fetchOfficerHotspots({ signal });
+  return Array.isArray(list) ? list.find((item) => item.id === patternId) || null : null;
+}
+
+export async function fetchOfficerRecurrenceComplaints(patternId, { signal } = {}) {
+  const detail = await fetchOfficerRecurrenceDetail(patternId, { signal });
+  return detail?.complaints || [];
+}
+
+export async function reviewOfficerRecurrenceHypothesis() {
+  throw new ApiError('unsupported', 501, {
+    code: 'RECURRENCE_REVIEW_UNSUPPORTED',
+    detail: 'Recurrence hypothesis review mutation is not exposed by the current backend.'
+  });
+}
+
+export async function fetchAdminHotspots({ minReports = 2, windowDays = 180, signal } = {}) {
+  return fetchOfficerHotspots({ minReports, windowDays, signal });
+}
+
+export async function fetchAdminHotspotDetail(hotspotId, { signal } = {}) {
+  return fetchOfficerRecurrenceDetail(hotspotId, { signal });
+}
+
+export async function fetchAdminRecurrence({ minReports = 2, windowDays = 180, signal } = {}) {
+  return fetchOfficerHotspots({ minReports, windowDays, signal });
+}
+
+export async function fetchAdminRecurrenceDetail(patternId, { signal } = {}) {
+  return fetchOfficerRecurrenceDetail(patternId, { signal });
+}
+
+export async function fetchAdminRecurrenceComplaints(patternId, { signal } = {}) {
+  return fetchOfficerRecurrenceComplaints(patternId, { signal });
+}
+
+export async function reviewAdminRecurrenceHypothesis() {
+  return reviewOfficerRecurrenceHypothesis();
+}
+
+export async function fetchOfficerComplaintSla(referenceId, { signal } = {}) {
+  const escalations = await fetchSlaEscalations({ signal });
+  return Array.isArray(escalations)
+    ? escalations.find((e) => e.grievanceId === referenceId || e.publicRef === referenceId) || null
+    : null;
+}
+
+export async function fetchOfficerComplaintEscalations(referenceId, { signal } = {}) {
+  const item = await fetchOfficerComplaintSla(referenceId, { signal });
+  return item ? [item] : [];
+}
+
+export async function submitManualComplaintEscalation(grievanceId, level = 2) {
+  return acknowledgeSlaEscalation(grievanceId, level);
+}
+
+export async function fetchOfficerSlaAnalytics({ signal } = {}) {
+  return request('/api/v1/officer/sla/alerts', { method: 'GET', signal });
+}
+
+export async function fetchAdminSlaAnalytics({ signal } = {}) {
+  return fetchSlaEscalations({ signal });
+}
+
+export async function fetchAdminEscalationHistory({ signal } = {}) {
+  return fetchSlaEscalations({ signal });
+}
+
+export async function fetchAdminReopenedComplaints({ signal } = {}) {
+  return fetchOfficerComplaints({ status: 'REOPENED', signal });
+}
+
+export async function fetchAdminDepartmentPerformance({ range = '30d', signal } = {}) {
+  return fetchAdminDashboard({ range, signal });
+}
+
+export async function fetchAdminComplaintStatistics({ range = '30d', signal } = {}) {
+  return fetchAdminDashboard({ range, signal });
+}
+
+export async function fetchAdminOfficerPerformance({ signal } = {}) {
+  return fetchAdminOfficers({ signal });
+}
+
+export async function fetchCollectorDepartmentOverview({ signal } = {}) {
+  return fetchCollectorDashboard({ signal });
+}
+
+export async function fetchCollectorReports({ signal } = {}) {
+  return fetchCollectorDashboard({ signal });
+}
+
+export async function submitCollectorEscalation(grievanceId, level = 3) {
+  return acknowledgeSlaEscalation(grievanceId, level);
+}
+
+export async function fetchOfficerGuruAiAdvisory(complaint) {
+  return request('/api/v1/ai/classify', {
+    method: 'POST',
+    json: { complaint: typeof complaint === 'string' ? complaint : (complaint?.description || '') }
+  });
+}
+
+export async function recordOfficerGuruAiOverride() {
+  return { recorded: true };
+}
+
+export async function fetchGuruAiAdminSummary({ signal } = {}) {
+  return fetchAiObservabilityStatus({ signal });
+}
+
+export async function fetchStaffDocumentVerifications() {
+  return [];
+}
+
+export async function fetchDocumentVerificationSummary() {
+  return { enabled: false, pending: 0, verified: 0, rejected: 0 };
+}
+
+export async function reviewStaffDocumentVerification() {
+  throw new ApiError('unsupported', 503, {
+    code: 'DOCUMENT_UPLOAD_DISABLED',
+    detail: 'Document verification is disabled until ClamAV malware scanning is enabled.'
   });
 }

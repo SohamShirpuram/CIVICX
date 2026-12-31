@@ -26,7 +26,6 @@
     "recharts": "^3.3.0"
   },
   "devDependencies": {
-    "@playwright/test": "^1.66.1",
     "vite": "^8.4.4"
   }
 }

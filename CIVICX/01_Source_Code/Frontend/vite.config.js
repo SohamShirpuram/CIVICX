@@ -11,7 +11,7 @@ export function devServer(env) {
       target.password || target.pathname !== '/' || target.search || target.hash) {
     throw new Error('Expected an HTTP(S) backend origin without credentials')
   }
-  server.proxy = { [`^${prefix}(?:/|[?]|$)`]: { target: target.origin } }
+  server.proxy = { [`^${prefix}(?:/|[?]|$)`]: { target: target.origin, changeOrigin: true } }
   return server
 }
 

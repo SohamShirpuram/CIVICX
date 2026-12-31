@@ -3,8 +3,6 @@ import {
   buildDepartmentOptions,
   buildSubCategoryOptions,
   fetchDepartmentCatalog,
-  fetchReferenceMunicipalities,
-  fetchReferenceWards,
   getCatalogDepartmentLabel,
   getCatalogSubCategoryLabel,
   getCatalogUiText,
@@ -12,6 +10,19 @@ import {
 } from '../api/referenceDepartments.js';
 import { validatePhotoFiles } from './PhotoAttachment.jsx';
 import HomePage from './HomePage.jsx';
+import HomeFooter from './HomeFooter.jsx';
+import { getHomepageRedesignText } from '../data/homepageContent.js';
+import {
+  AboutPage,
+  ContactsPage,
+  DepartmentsPage,
+  GuidancePage,
+  NoticeBoardPage,
+  NotFoundPage,
+  RtiPage,
+  RulesPage,
+  ServicesPage,
+} from './PublicPages.jsx';
 import RegisterPage from './RegisterPage.jsx';
 import TrackPage from './TrackPage.jsx';
 import HistoryPage from './HistoryPage.jsx';
@@ -21,30 +32,23 @@ import StaffActivatePage from './StaffActivatePage.jsx';
 import StaffLoginPage from './StaffLoginPage.jsx';
 import OfficerPortalPage from './OfficerPortalPage.jsx';
 import AdminPortalPage from './AdminPortalPage.jsx';
-import CollectorPortalPage from './CollectorPortalPage.jsx';
 import ChatbotWidget from './ChatbotWidget.jsx';
 import ConnectivityBanner from './ConnectivityBanner.jsx';
+import OfflineDraftsPanel from './OfflineDraftsPanel.jsx';
 import FloatingPortalTools from './FloatingPortalTools.jsx';
 import MunicipalBrand from './MunicipalBrand.jsx';
 import PortalServiceIcon from './PortalServiceIcon.jsx';
-import NoticeTicker from './NoticeTicker.jsx';
-import GisPortalPage from './GisPortalPage.jsx';
-import {
-  ContactUsPage,
-  DepartmentDetailPage,
-  DepartmentsDirectoryPage,
-  NoticesPage,
-  StaticInfoPage
-} from './PortalPages.jsx';
-import { fetchPublicNotices } from '../api/portalApi.js';
 import { getHomepagePortalText } from '../i18n/homepagePortalText.js';
+import { getOfflineCopy } from '../offline/offlineCopy.js';
+import { computeBlobSha256, defaultOfflineStore } from '../offline/offlineStore.js';
+import { createSyncEngine, SYNC_STATES } from '../offline/syncEngine.js';
 import {
   confirmDraft,
   createComplaintDraft,
   deleteDraftAttachment,
   fetchActivePolicySummary,
-  fetchAuthCapabilities,
   fetchCitizenNotifications,
+  fetchCitizenOpenDraft,
   fetchComplaintDetail,
   fetchSession,
   generateIdempotencyKey,
@@ -69,12 +73,15 @@ import {
 } from '../services/policyForm.js';
 import { UI_TRANSLATIONS } from '../i18n/translations.js';
 import {
+  getDepartmentCodeFromPath,
   getInitialLocation,
+  getNoticeIdFromPath,
   getTrackIdFromSearch,
   HOME_SECTIONS,
+  isRegisterRoute,
   isStaffRole,
+  isTrackRoute,
   normalizePath,
-  normalizeSectionHash,
   ROUTES
 } from '../navigation.js';
 
@@ -151,6 +158,8 @@ export default function Dashboard({ initialPath }) {
   const [isChatOpen, setIsChatOpen] = useState(false);
   const [authSession, setAuthSession] = useState({ authenticated: false, role: null, actor: null });
   const [isAccountMenuOpen, setIsAccountMenuOpen] = useState(false);
+  const [openLoginMenu, setOpenLoginMenu] = useState(''); // '' | 'citizen' | 'officer'
+  const loginMenusRef = useRef(null);
   const [isMobileNavOpen, setIsMobileNavOpen] = useState(false);
   const [isCompactHeader, setIsCompactHeader] = useState(false);
   const accountMenuRef = useRef(null);
@@ -167,9 +176,6 @@ export default function Dashboard({ initialPath }) {
     ...INITIAL_COMPLAINT_FORM_STATE
   }));
   const [departmentCatalog, setDepartmentCatalog] = useState([]);
-  const [referenceMunicipalities, setReferenceMunicipalities] = useState([]);
-  const [referenceWards, setReferenceWards] = useState([]);
-  const [publicNotices, setPublicNotices] = useState([]);
   const [catalogStatus, setCatalogStatus] = useState('loading');
   const [catalogRetryCount, setCatalogRetryCount] = useState(0);
 
@@ -186,7 +192,6 @@ export default function Dashboard({ initialPath }) {
   const [formErrorKey, setFormErrorKey] = useState('');
   const [attachments, setAttachments] = useState([]);
   const [attachmentErrorKeys, setAttachmentErrorKeys] = useState([]);
-  const [documentUploadEnabled, setDocumentUploadEnabled] = useState(false);
   const attachmentsRef = useRef(attachments);
   attachmentsRef.current = attachments;
   const attachmentUrlsRef = useRef([]);
@@ -197,6 +202,12 @@ export default function Dashboard({ initialPath }) {
   const [acknowledgeDuplicate, setAcknowledgeDuplicate] = useState(false);
   const [confirmIdempotencyKey, setConfirmIdempotencyKey] = useState('');
   const [submissionResult, setSubmissionResult] = useState(null);
+  const [saveOnDevice, setSaveOnDevice] = useState(true);
+  const [localDraftId, setLocalDraftId] = useState(null);
+  const [offlineDrafts, setOfflineDrafts] = useState([]);
+  const [isOfflineSyncing, setIsOfflineSyncing] = useState(false);
+  const [offlineNotice, setOfflineNotice] = useState('');
+  const activeCitizenId = authSession?.role === 'ROLE_CITIZEN' ? authSession?.actor?.id || null : null;
   const [trackingId, setTrackingId] = useState(() =>
     initialPath ? '' : getInitialLocation().trackId
   );
@@ -213,18 +224,6 @@ export default function Dashboard({ initialPath }) {
       ? getInitialLocation().trackId
       : ''
   );
-
-  useEffect(() => {
-    const controller = new AbortController();
-    fetchAuthCapabilities({ signal: controller.signal })
-      .then((caps) => {
-        if (!controller.signal.aborted && caps) {
-          setDocumentUploadEnabled(Boolean(caps.documentUpload));
-        }
-      })
-      .catch(() => {});
-    return () => controller.abort();
-  }, []);
 
   const refreshNotifications = useCallback(async (role) => {
     if (role !== 'ROLE_CITIZEN') {
@@ -357,13 +356,9 @@ export default function Dashboard({ initialPath }) {
   useEffect(() => {
     const handlePopState = () => {
       const nextPath = normalizePath(window.location.pathname);
-      const nextSection =
-        nextPath === ROUTES.CITIZEN
-          ? normalizeSectionHash(window.location.hash)
-          : '';
-
       setCurrentPath(nextPath);
-      if (nextPath === ROUTES.TRACK) {
+      setScrollTarget(null);
+      if (isTrackRoute(nextPath)) {
         const nextTrackId = getTrackIdFromSearch(window.location.search);
         setTrackingId(nextTrackId);
         if (!nextTrackId) {
@@ -373,34 +368,12 @@ export default function Dashboard({ initialPath }) {
           handleTrackSubmitRef.current(nextTrackId, { updateUrl: false });
         }
       }
-
-      if (nextSection) {
-        setScrollTarget((prev) => ({
-          id: nextSection,
-          nonce: (prev?.nonce || 0) + 1
-        }));
-      } else {
-        setScrollTarget(null);
-        window.scrollTo({ top: 0, behavior: 'auto' });
-      }
+      window.scrollTo({ top: 0, behavior: 'auto' });
     };
 
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
-
-  useEffect(() => {
-    if (currentPath !== ROUTES.CITIZEN || !scrollTarget?.id) return undefined;
-
-    const frameId = window.requestAnimationFrame(() => {
-      const element = document.getElementById(scrollTarget.id);
-      if (element) {
-        element.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }
-    });
-
-    return () => window.cancelAnimationFrame(frameId);
-  }, [currentPath, scrollTarget]);
 
   const navigateTo = useCallback((targetPath, sectionId = '') => {
     const nextPath = normalizePath(targetPath);
@@ -410,8 +383,17 @@ export default function Dashboard({ initialPath }) {
       return;
     }
     if ((nextPath === ROUTES.HOME || nextPath === ROUTES.STAFF_LOGIN) && typeof window !== 'undefined') {
-      // Full navigation mounts the role-based gateway (/) or unified Officer login (/officer).
-      window.location.assign(nextPath === ROUTES.STAFF_LOGIN ? ROUTES.OFFICER : ROUTES.HOME);
+      if (nextPath === ROUTES.STAFF_LOGIN) {
+        window.location.assign(ROUTES.OFFICER);
+        return;
+      }
+      // Stay inside the unified SPA on public homepage (/) without redirecting to a gateway.
+      if (window.location.pathname !== ROUTES.HOME) {
+        window.history.pushState({ path: ROUTES.HOME, sectionId: '' }, '', ROUTES.HOME);
+      }
+      setCurrentPath(ROUTES.HOME);
+      setScrollTarget(null);
+      window.scrollTo({ top: 0, behavior: 'auto' });
       return;
     }
     const nextUrl = sectionId ? `${nextPath}#${sectionId}` : nextPath;
@@ -459,31 +441,12 @@ export default function Dashboard({ initialPath }) {
 
   useEffect(() => {
     const controller = new AbortController();
-    fetchPublicNotices({ signal: controller.signal }).then((notices) => {
-      if (!controller.signal.aborted && Array.isArray(notices)) {
-        setPublicNotices(notices);
-      }
-    }).catch(() => {});
-    return () => controller.abort();
-  }, []);
-
-  useEffect(() => {
-    const controller = new AbortController();
     setCatalogStatus('loading');
 
-    Promise.all([
-      fetchReferenceMunicipalities({ signal: controller.signal }).catch(() => []),
-      fetchDepartmentCatalog({ signal: controller.signal })
-    ])
-      .then(async ([munis, catalog]) => {
+    fetchDepartmentCatalog({ signal: controller.signal })
+      .then((catalog) => {
         if (controller.signal.aborted) return;
-        setReferenceMunicipalities(munis);
         setDepartmentCatalog(catalog);
-        const muniId = munis?.[0]?.id || catalog?.[0]?.municipalityId || null;
-        if (muniId) {
-          const wards = await fetchReferenceWards(muniId, { signal: controller.signal }).catch(() => []);
-          if (!controller.signal.aborted) setReferenceWards(wards);
-        }
         setCatalogStatus('ready');
       })
       .catch((error) => {
@@ -495,17 +458,13 @@ export default function Dashboard({ initialPath }) {
     return () => {
       controller.abort();
     };
-  }, [authSession?.authenticated, catalogRetryCount]);
+  }, [catalogRetryCount]);
 
   const handleRetryDepartmentCatalog = useCallback(() => {
     setCatalogRetryCount((prev) => prev + 1);
   }, []);
 
   useEffect(() => {
-    if (!authSession?.authenticated) {
-      setPolicyState({ status: 'idle', data: null, error: '' });
-      return;
-    }
     const controller = new AbortController();
     setPolicyState((prev) => ({ status: 'loading', data: prev.data, error: '' }));
 
@@ -530,7 +489,7 @@ export default function Dashboard({ initialPath }) {
     return () => {
       controller.abort();
     };
-  }, [authSession?.authenticated, policyRetryCount]);
+  }, [policyRetryCount]);
 
   const handleRetryActivePolicy = useCallback(() => {
     setPolicyRetryCount((prev) => prev + 1);
@@ -622,6 +581,288 @@ export default function Dashboard({ initialPath }) {
     }));
   };
 
+  const refreshOfflineDrafts = useCallback(async (citizenId) => {
+    if (!citizenId) {
+      setOfflineDrafts([]);
+      return;
+    }
+    try {
+      await defaultOfflineStore.purgeExpiredDrafts();
+      const rows = await defaultOfflineStore.listDrafts(citizenId);
+      setOfflineDrafts(rows);
+    } catch {
+      setOfflineDrafts([]);
+    }
+  }, []);
+
+  const syncEngineRef = useRef(null);
+  if (!syncEngineRef.current) {
+    syncEngineRef.current = createSyncEngine({
+      store: defaultOfflineStore,
+      api: {
+        createComplaintDraft,
+        patchComplaintDraft,
+        uploadDraftAttachments,
+        confirmDraft,
+        submitComplaintPolicyAnswers
+      }
+    });
+  }
+
+  const runOfflineSync = useCallback(async ({ force = false, onlyLocalId = null, forceOverwrite = false } = {}) => {
+    if (!activeCitizenId) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    setIsOfflineSyncing(true);
+    try {
+      const updated = await syncEngineRef.current.syncAll(activeCitizenId, {
+        force,
+        onlyLocalId,
+        forceOverwrite
+      });
+      await refreshOfflineDrafts(activeCitizenId);
+      const justSynced = updated.find((r) => r.state === SYNC_STATES.SYNCED && r.localId === localDraftId);
+      if (justSynced?.referenceId) {
+        setSubmissionResult((prev) => prev?.referenceId ? prev : {
+          referenceId: justSynced.referenceId,
+          status: 'SUBMITTED',
+          humanReviewStatus: 'PENDING',
+          confirmedAt: justSynced.confirmedAt
+        });
+      }
+    } finally {
+      setIsOfflineSyncing(false);
+    }
+  }, [activeCitizenId, localDraftId, refreshOfflineDrafts]);
+
+  useEffect(() => {
+    refreshOfflineDrafts(activeCitizenId);
+  }, [activeCitizenId, refreshOfflineDrafts]);
+
+  useEffect(() => {
+    if (!activeCitizenId || typeof window === 'undefined') return undefined;
+    const onOnline = () => {
+      runOfflineSync();
+    };
+    window.addEventListener('online', onOnline);
+    const hasRetryable = offlineDrafts.some((d) => d.state === SYNC_STATES.FAILED_RETRYABLE);
+    let timer = null;
+    if (hasRetryable && navigator.onLine !== false) {
+      timer = window.setTimeout(() => {
+        runOfflineSync();
+      }, 10000);
+    }
+    return () => {
+      window.removeEventListener('online', onOnline);
+      if (timer) window.clearTimeout(timer);
+    };
+  }, [activeCitizenId, offlineDrafts, runOfflineSync]);
+
+  const buildLocalDraftRecord = useCallback(async ({
+    state = SYNC_STATES.LOCAL_DRAFT,
+    explicitlyConfirmed = false,
+    idempotencyKey = '',
+    serverDraft = null
+  } = {}) => {
+    const lid = localDraftId || generateIdempotencyKey();
+    const persistedAttachments = [];
+    for (const item of attachmentsRef.current || []) {
+      const blob = item?.file || item?.blob || null;
+      const sha256 = blob ? await computeBlobSha256(blob) : (item?.sha256 || '');
+      persistedAttachments.push({
+        id: item.id,
+        name: item.name || blob?.name || 'attachment',
+        size: item.size ?? blob?.size ?? 0,
+        type: blob?.type || item.type || 'image/jpeg',
+        blob,
+        sha256,
+        uploadedAttachmentId: item.serverAttachmentId || item.uploadedAttachmentId || null,
+        uploadedDraftId: item.serverDraftId || item.uploadedDraftId || null
+      });
+    }
+    const policyChecked = policyState.status === 'ready' && policyState.data?.active
+      ? validatePolicyInputs({
+          policy: policyState.data,
+          category: resolvedPolicyCategory,
+          taluka: policyTaluka,
+          answers: policyAnswers,
+          language
+        })
+      : null;
+    const policyPayload = policyChecked?.valid && hasPolicySubmissionData(policyChecked)
+      ? {
+          categoryId: resolvedPolicyCategory?.categoryId || null,
+          taluka: policyChecked.sanitizedTaluka,
+          answers: policyChecked.sanitizedAnswers
+        }
+      : null;
+    return {
+      localId: lid,
+      citizenId: activeCitizenId,
+      draftId: serverDraft?.draftId || draftState?.draftId || null,
+      serverUpdatedAt: serverDraft?.updatedAt || draftState?.updatedAt || null,
+      languageCode: languageToCode(language),
+      formData: { ...formData },
+      policyTaluka,
+      manualPolicyCategoryId,
+      policyAnswers: { ...policyAnswers },
+      policyPayload,
+      attachments: persistedAttachments,
+      confirmIdempotencyKey: idempotencyKey || confirmIdempotencyKey || generateIdempotencyKey(),
+      explicitlyConfirmed,
+      duplicateAcknowledged: Boolean(acknowledgeDuplicate),
+      state,
+      attemptCount: 0,
+      nextRetryAt: null,
+      lastErrorCode: null
+    };
+  }, [
+    acknowledgeDuplicate,
+    activeCitizenId,
+    confirmIdempotencyKey,
+    draftState,
+    formData,
+    language,
+    localDraftId,
+    manualPolicyCategoryId,
+    policyAnswers,
+    policyState.data,
+    policyState.status,
+    policyTaluka,
+    resolvedPolicyCategory
+  ]);
+
+  const handleSaveDraftOffline = useCallback(async ({ queueConfirm = false } = {}) => {
+    const offlineCopy = getOfflineCopy(language);
+    if (!activeCitizenId) {
+      setApiErrorMsg(offlineCopy.errors.AUTH_REQUIRED);
+      return;
+    }
+    if (!saveOnDevice) {
+      setApiErrorMsg(offlineCopy.errors.OFFLINE_STORAGE_DISABLED);
+      return;
+    }
+    const isSensitiveDraft = draftState?.safetyReview?.sensitivityLevel === 'SENSITIVE'
+      || draftState?.safetyReview?.sensitivityLevel === 'HIGH';
+    if (isSensitiveDraft) {
+      setApiErrorMsg(offlineCopy.sensitiveNotice);
+      return;
+    }
+    const validation = validateComplaintDraft(formData, availableSubCategories);
+    if (!validation.valid) {
+      setFormErrorKey(validation.errorKey);
+      return;
+    }
+    setFormErrorKey('');
+    setApiErrorMsg('');
+    try {
+      const idempotencyKey = confirmIdempotencyKey || generateIdempotencyKey();
+      const record = await buildLocalDraftRecord({
+        state: queueConfirm ? SYNC_STATES.QUEUED_SYNC : SYNC_STATES.LOCAL_DRAFT,
+        explicitlyConfirmed: Boolean(queueConfirm),
+        idempotencyKey
+      });
+      await defaultOfflineStore.saveDraft(record);
+      setLocalDraftId(record.localId);
+      setConfirmIdempotencyKey(record.confirmIdempotencyKey);
+      setOfflineNotice(queueConfirm ? offlineCopy.queuedToast : offlineCopy.savedToast);
+      await refreshOfflineDrafts(activeCitizenId);
+    } catch (err) {
+      const code = err?.code || '';
+      setApiErrorMsg(code === 'MAX_ATTACHMENTS' ? offlineCopy.quotaError : offlineCopy.errors.DEFAULT);
+    }
+  }, [
+    activeCitizenId,
+    availableSubCategories,
+    buildLocalDraftRecord,
+    confirmIdempotencyKey,
+    draftState,
+    formData,
+    language,
+    refreshOfflineDrafts,
+    saveOnDevice
+  ]);
+
+  const handleResumeOfflineDraft = useCallback((item) => {
+    if (!item) return;
+    setFormData(item.formData ? { ...INITIAL_COMPLAINT_FORM_STATE, ...item.formData } : { ...INITIAL_COMPLAINT_FORM_STATE });
+    setPolicyTaluka(item.policyTaluka || '');
+    setManualPolicyCategoryId(item.manualPolicyCategoryId || '');
+    setPolicyAnswers(item.policyAnswers ? { ...item.policyAnswers } : {});
+    setLocalDraftId(item.localId);
+    setConfirmIdempotencyKey(item.confirmIdempotencyKey || generateIdempotencyKey());
+    setAcknowledgeDuplicate(Boolean(item.duplicateAcknowledged));
+    if (item.draftId) {
+      setDraftState({
+        draftId: item.draftId,
+        status: 'OPEN',
+        updatedAt: item.serverUpdatedAt || null,
+        duplicateCandidates: item.serverDuplicateCandidates || [],
+        safetyReview: item.serverSafetyReview || null
+      });
+      setShowReview(true);
+    } else {
+      setDraftState(null);
+      setShowReview(false);
+    }
+    if (Array.isArray(item.attachments)) {
+      const restored = item.attachments.map((att) => {
+        const blob = att.blob || null;
+        const previewUrl = blob && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function'
+          ? URL.createObjectURL(blob)
+          : '';
+        if (previewUrl) attachmentUrlsRef.current.push(previewUrl);
+        return {
+          id: att.id,
+          name: att.name,
+          size: att.size,
+          file: blob,
+          previewUrl,
+          serverAttachmentId: att.uploadedAttachmentId || null,
+          serverDraftId: att.uploadedDraftId || null
+        };
+      });
+      setAttachments(restored);
+    }
+    setOfflineNotice('');
+    setApiErrorMsg('');
+    navigateTo(ROUTES.REGISTER);
+  }, [navigateTo]);
+
+  const handleDiscardOfflineDraft = useCallback(async (item) => {
+    if (!activeCitizenId || !item?.localId) return;
+    await defaultOfflineStore.deleteDraft(item.localId, activeCitizenId);
+    if (localDraftId === item.localId) setLocalDraftId(null);
+    await refreshOfflineDrafts(activeCitizenId);
+  }, [activeCitizenId, localDraftId, refreshOfflineDrafts]);
+
+  const handleLoadServerDraft = useCallback(async (item) => {
+    if (!activeCitizenId || !item?.draftId) return;
+    try {
+      const serverDraft = await fetchCitizenOpenDraft(item.draftId);
+      const sd = serverDraft?.structuredDraft || {};
+      const updated = {
+        ...item,
+        formData: {
+          ...item.formData,
+          category: sd.departmentCode || item.formData?.category || '',
+          subCategory: sd.subCategoryCode || item.formData?.subCategory || '',
+          location: sd.locationText || '',
+          description: sd.description || ''
+        },
+        serverUpdatedAt: serverDraft?.updatedAt || null,
+        serverDuplicateCandidates: serverDraft?.duplicateCandidates || [],
+        serverSafetyReview: serverDraft?.safetyReview || null,
+        state: SYNC_STATES.LOCAL_DRAFT,
+        lastErrorCode: null
+      };
+      await defaultOfflineStore.saveDraft(updated);
+      await refreshOfflineDrafts(activeCitizenId);
+      handleResumeOfflineDraft(updated);
+    } catch (err) {
+      setApiErrorMsg(getApiErrorMessage(err, 'Could not load server draft version.'));
+    }
+  }, [activeCitizenId, handleResumeOfflineDraft, refreshOfflineDrafts]);
+
   const handleReview = async () => {
     const validation = validateComplaintDraft(formData, availableSubCategories);
     if (!validation.valid) {
@@ -652,48 +893,37 @@ export default function Dashboard({ initialPath }) {
     setPolicySaveState({ status: 'idle', error: '', result: null });
     setIsSubmitting(true);
     try {
-      const selectedDept = departmentCatalog.find((d) => d.departmentCode === formData.category);
-      const selectedSub = selectedDept?.subCategories?.find((s) => s.subCategoryCode === formData.subCategory);
-      const municipalityId =
-        selectedDept?.municipalityId || referenceMunicipalities?.[0]?.id || null;
-      const wardId = referenceWards?.[0]?.id || null;
-      const categoryId = selectedSub?.categoryId || null;
-      const langEnum = languageToCode(language).toUpperCase();
-      const title =
-        selectedSub?.labels?.[languageToCode(language)] ||
-        selectedSub?.labels?.en ||
-        formData.subCategory ||
-        'Citizen Complaint';
-
       let draft;
       if (draftState?.draftId) {
-        draft = await patchComplaintDraft(draftState.draftId, {
-          version: draftState.version ?? 1,
-          wardId,
-          categoryId,
-          title,
-          description: formData.description.trim(),
-          locationText: formData.location.trim()
-        });
+        draft = await patchComplaintDraft(
+          draftState.draftId,
+          {
+            language: languageToCode(language),
+            departmentCode: formData.category,
+            subCategoryCode: formData.subCategory,
+            locationText: formData.location.trim(),
+            description: formData.description.trim()
+          },
+          { expectedUpdatedAt: draftState.updatedAt || undefined }
+        );
       } else {
         draft = await createComplaintDraft({
-          municipalityId,
-          wardId,
-          categoryId,
-          title,
-          description: formData.description.trim(),
+          sourceChannel: 'TEXT',
+          language: languageToCode(language),
+          rawText: formData.description.trim(),
+          fullName: formData.fullName.trim(),
+          mobile: formData.mobile.trim(),
+          departmentCode: formData.category,
+          subCategoryCode: formData.subCategory,
           locationText: formData.location.trim(),
-          language: langEnum
+          description: formData.description.trim()
         });
-      }
-      if (draft && !draft.draftId && draft.id) {
-        draft = { ...draft, draftId: draft.id };
       }
 
       const pendingUploads = attachmentsRef.current.filter(
         (item) => item?.file && (!item.serverAttachmentId || item.serverDraftId !== draft.draftId)
       );
-      if (documentUploadEnabled && pendingUploads.length > 0 && draft?.draftId) {
+      if (pendingUploads.length > 0 && draft?.draftId) {
         const rawFiles = pendingUploads.map((item) => item.file);
         const uploadRes = await uploadDraftAttachments(draft.draftId, rawFiles);
         const uploadedList = Array.isArray(uploadRes?.attachments) ? uploadRes.attachments : [];
@@ -714,10 +944,31 @@ export default function Dashboard({ initialPath }) {
       }
 
       setDraftState(draft);
-      setConfirmIdempotencyKey(generateIdempotencyKey());
+      const nextKey = confirmIdempotencyKey || generateIdempotencyKey();
+      setConfirmIdempotencyKey(nextKey);
       setAcknowledgeDuplicate(false);
+      setOfflineNotice('');
       setShowReview(true);
+      if (activeCitizenId && saveOnDevice && draft?.safetyReview?.sensitivityLevel !== 'SENSITIVE') {
+        try {
+          const savedRec = await buildLocalDraftRecord({
+            state: SYNC_STATES.LOCAL_DRAFT,
+            explicitlyConfirmed: false,
+            idempotencyKey: nextKey,
+            serverDraft: draft
+          });
+          await defaultOfflineStore.saveDraft(savedRec);
+          setLocalDraftId(savedRec.localId);
+          await refreshOfflineDrafts(activeCitizenId);
+        } catch {
+          // Non-fatal; server draft is already saved.
+        }
+      }
     } catch (err) {
+      if ((err?.kind === 'network' || err?.kind === 'timeout') && activeCitizenId && saveOnDevice) {
+        await handleSaveDraftOffline({ queueConfirm: false });
+        return;
+      }
       setApiErrorMsg(getApiErrorMessage(err, 'Failed to save complaint draft.'));
     } finally {
       setIsSubmitting(false);
@@ -782,21 +1033,34 @@ export default function Dashboard({ initialPath }) {
     setApiErrorMsg('');
     setIsSubmitting(true);
     try {
-      const rawResult = await confirmDraft(
+      const result = await confirmDraft(
         draftState.draftId,
         {
-          version: draftState.version ?? 1
+          confirmed: true,
+          acknowledgeDuplicateWarning: acknowledgeDuplicate,
+          finalFields: {
+            departmentCode: formData.category,
+            subCategoryCode: formData.subCategory,
+            locationText: formData.location.trim(),
+            description: formData.description.trim()
+          }
         },
         idempotencyKey
       );
-      const result = rawResult && !rawResult.referenceId && rawResult.publicRef
-        ? { ...rawResult, referenceId: rawResult.publicRef }
-        : rawResult;
       setSubmissionResult(result);
+      if (activeCitizenId && localDraftId) {
+        await defaultOfflineStore.deleteDraft(localDraftId, activeCitizenId).catch(() => {});
+        setLocalDraftId(null);
+        await refreshOfflineDrafts(activeCitizenId);
+      }
       if (result?.referenceId) {
         await savePolicyAnswersForComplaint(result.referenceId);
       }
     } catch (err) {
+      if ((err?.kind === 'network' || err?.kind === 'timeout') && activeCitizenId && saveOnDevice) {
+        await handleSaveDraftOffline({ queueConfirm: true });
+        return;
+      }
       setApiErrorMsg(getApiErrorMessage(err, 'Complaint confirmation failed.'));
     } finally {
       confirmInFlightRef.current = false;
@@ -820,7 +1084,9 @@ export default function Dashboard({ initialPath }) {
   const handleStartNewComplaint = useCallback(() => {
     setFormData({ ...INITIAL_COMPLAINT_FORM_STATE });
     setDraftState(null);
+    setLocalDraftId(null);
     setConfirmIdempotencyKey('');
+    setOfflineNotice('');
     setAcknowledgeDuplicate(false);
     setSubmissionResult(null);
     setApiErrorMsg('');
@@ -1183,18 +1449,24 @@ export default function Dashboard({ initialPath }) {
     setChatMessages((prev) => [
       ...prev,
       { id: `${timestamp}-u`, role: 'user', text: userText },
-      { id: `${timestamp}-b`, role: 'bot', text: replyPayload?.text || '' }
+      { id: `${timestamp}-b`, role: 'bot', text: replyPayload?.text || '', isError: Boolean(replyPayload?.isError) }
     ]);
   }, []);
 
   const handleLogoutClick = useCallback(async () => {
     setIsAccountMenuOpen(false);
     setIsMobileNavOpen(false);
+    const citizenIdToClear = activeCitizenId;
     try {
       await logoutSession();
     } catch {
       // Clear local UI session state even if session already expired.
     }
+    if (citizenIdToClear) {
+      await defaultOfflineStore.clearCitizenDrafts(citizenIdToClear).catch(() => {});
+    }
+    setOfflineDrafts([]);
+    setLocalDraftId(null);
     setAuthSession({ authenticated: false, role: null, actor: null });
     setTrackedRecord(null);
     if (typeof window !== 'undefined') {
@@ -1202,35 +1474,77 @@ export default function Dashboard({ initialPath }) {
     }
   }, []);
 
+  useEffect(() => {
+    if (!openLoginMenu) return undefined;
+    const onOutside = (e) => {
+      if (loginMenusRef.current && !loginMenusRef.current.contains(e.target)) {
+        setOpenLoginMenu('');
+      }
+    };
+    const onEsc = (e) => {
+      if (e.key === 'Escape') setOpenLoginMenu('');
+    };
+    document.addEventListener('mousedown', onOutside);
+    window.addEventListener('keydown', onEsc);
+    return () => {
+      document.removeEventListener('mousedown', onOutside);
+      window.removeEventListener('keydown', onEsc);
+    };
+  }, [openLoginMenu]);
+
   const navItems = [
     { label: pt.nav.home, path: ROUTES.HOME, section: '' },
     { label: pt.nav.about, path: ROUTES.ABOUT, section: '' },
     { label: pt.nav.departments, path: ROUTES.DEPARTMENTS, section: '' },
-    { label: pt.nav.services, path: ROUTES.CITIZEN_SERVICES, section: '' },
-    { label: pt.nav.rules, path: ROUTES.ACTS_RULES, section: '' },
-    { label: pt.nav.charter, path: ROUTES.RTS, section: '' },
+    { label: pt.nav.rules, path: ROUTES.RULES, section: '' },
+    { label: pt.nav.services, path: ROUTES.SERVICES, section: '' },
     { label: pt.nav.rti, path: ROUTES.RTI, section: '' },
-    { label: pt.nav.notices, path: ROUTES.NOTICES, section: '' },
-    { label: 'GIS', path: ROUTES.GIS, section: '' },
-    { label: pt.nav.contact, path: ROUTES.CONTACT, section: '' }
+    { label: pt.nav.notices || 'Notice Board', path: ROUTES.NOTICES, section: '' },
+    { label: t.header?.nav?.register || 'Register Complaint', path: ROUTES.REGISTER, section: '' },
+    { label: t.header?.nav?.track || 'Track Complaint', path: ROUTES.TRACK, section: '' },
+    { label: pt.nav.contact, path: ROUTES.CONTACTS, section: '' }
   ];
 
   const isNavItemActive = (item) => {
     if (item.path === ROUTES.HOME) {
       return currentPath === ROUTES.HOME || currentPath === ROUTES.CITIZEN;
     }
-    return currentPath === item.path || currentPath.startsWith(`${item.path}/`);
+    if (item.path === ROUTES.DEPARTMENTS) {
+      return currentPath === ROUTES.DEPARTMENTS || currentPath.startsWith(`${ROUTES.DEPARTMENTS}/`);
+    }
+    if (item.path === ROUTES.NOTICES) {
+      return currentPath === ROUTES.NOTICES || currentPath.startsWith(`${ROUTES.NOTICES}/`);
+    }
+    if (item.path === ROUTES.REGISTER) return isRegisterRoute(currentPath);
+    if (item.path === ROUTES.TRACK) return isTrackRoute(currentPath);
+    return currentPath === item.path;
   };
 
-  const isCitizenOnlyRoute = [
-    ROUTES.HOME,
-    ROUTES.CITIZEN,
-    ROUTES.LOGIN,
-    ROUTES.PROFILE,
-    ROUTES.REGISTER,
-    ROUTES.TRACK,
-    ROUTES.HISTORY
-  ].includes(currentPath);
+  const deptCodeFromPath = getDepartmentCodeFromPath(currentPath);
+  const noticeIdFromPath = getNoticeIdFromPath(currentPath);
+
+  const isCitizenOnlyRoute =
+    [
+      ROUTES.HOME,
+      ROUTES.CITIZEN,
+      ROUTES.ABOUT,
+      ROUTES.DEPARTMENTS,
+      ROUTES.RULES,
+      ROUTES.SERVICES,
+      ROUTES.RTI,
+      ROUTES.NOTICES,
+      ROUTES.GUIDANCE,
+      ROUTES.CONTACTS,
+      ROUTES.LOGIN,
+      ROUTES.PROFILE,
+      ROUTES.REGISTER,
+      ROUTES.REGISTER_LEGACY,
+      ROUTES.TRACK,
+      ROUTES.TRACK_LEGACY,
+      ROUTES.HISTORY
+    ].includes(currentPath) ||
+    Boolean(deptCodeFromPath) ||
+    Boolean(noticeIdFromPath);
   const isStaffOnCitizenRoute =
     hasCheckedSession && authSession.authenticated && isStaffRole(authSession.role) && isCitizenOnlyRoute;
 
@@ -1492,33 +1806,107 @@ export default function Dashboard({ initialPath }) {
               </div>
             )}
 
-            <a
-              href={ROUTES.GIS}
-              className={`header-login-btn${currentPath.startsWith(ROUTES.GIS) ? ' active' : ''}`}
-              onClick={(event) => handleNavClick(event, ROUTES.GIS)}
-            >
-              City GIS
-            </a>
             {!authSession.authenticated && (
-              <>
-                <a
-                  href={ROUTES.CITIZEN_LOGIN}
-                  className={`header-login-btn${(currentPath === ROUTES.LOGIN || currentPath === ROUTES.CITIZEN_LOGIN) ? ' active' : ''}`}
-                  aria-current={(currentPath === ROUTES.LOGIN || currentPath === ROUTES.CITIZEN_LOGIN) ? 'page' : undefined}
-                  onClick={(event) => handleNavClick(event, ROUTES.CITIZEN_LOGIN)}
-                >
-                  Citizen Login
-                </a>
-                <a
-                  href={ROUTES.ADMIN_LOGIN}
-                  className={`header-login-btn${(currentPath === ROUTES.STAFF_LOGIN || currentPath === ROUTES.ADMIN_LOGIN) ? ' active' : ''}`}
-                  onClick={(event) => handleNavClick(event, ROUTES.ADMIN_LOGIN)}
-                >
-                  Administration Login
-                </a>
-              </>
+              <div className="login-menus-group" ref={loginMenusRef}>
+                {/* Citizen Login Dropdown */}
+                <div className="account-menu-wrapper">
+                  <button
+                    type="button"
+                    className={`header-login-btn${openLoginMenu === 'citizen' ? ' active' : ''}`}
+                    aria-haspopup="menu"
+                    aria-expanded={openLoginMenu === 'citizen'}
+                    onClick={() => {
+                      setIsMobileNavOpen(false);
+                      setOpenLoginMenu((p) => (p === 'citizen' ? '' : 'citizen'));
+                    }}
+                  >
+                    Citizen Login <span aria-hidden="true">▾</span>
+                  </button>
+                  {openLoginMenu === 'citizen' && (
+                    <div className="account-dropdown login-choice-dropdown" role="menu" aria-label="Citizen Login options">
+                      <div className="account-dropdown-status">
+                        <span>Citizen Access</span>
+                      </div>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="account-dropdown-item"
+                        onClick={() => {
+                          setOpenLoginMenu('');
+                          window.history.pushState({ path: ROUTES.LOGIN }, '', `${ROUTES.LOGIN}?mode=signup`);
+                          setCurrentPath(ROUTES.LOGIN);
+                          window.scrollTo({ top: 0, behavior: 'auto' });
+                        }}
+                      >
+                        New User (Register)
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="account-dropdown-item"
+                        onClick={() => {
+                          setOpenLoginMenu('');
+                          window.history.pushState({ path: ROUTES.LOGIN }, '', `${ROUTES.LOGIN}?mode=login`);
+                          setCurrentPath(ROUTES.LOGIN);
+                          window.scrollTo({ top: 0, behavior: 'auto' });
+                        }}
+                      >
+                        Already Have an Account
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Officer / Admin Login Dropdown */}
+                <div className="account-menu-wrapper">
+                  <button
+                    type="button"
+                    className={`header-login-btn header-officer-login-btn${openLoginMenu === 'officer' ? ' active' : ''}`}
+                    aria-haspopup="menu"
+                    aria-expanded={openLoginMenu === 'officer'}
+                    onClick={() => {
+                      setIsMobileNavOpen(false);
+                      setOpenLoginMenu((p) => (p === 'officer' ? '' : 'officer'));
+                    }}
+                  >
+                    Officer Login <span aria-hidden="true">▾</span>
+                  </button>
+                  {openLoginMenu === 'officer' && (
+                    <div className="account-dropdown login-choice-dropdown" role="menu" aria-label="Officer and Admin Login options">
+                      <div className="account-dropdown-status">
+                        <span>Official Access</span>
+                      </div>
+                      <a
+                        href={`${ROUTES.OFFICER}?login=officer`}
+                        role="menuitem"
+                        className="account-dropdown-item"
+                        onClick={() => setOpenLoginMenu('')}
+                      >
+                        Department Officer Login
+                      </a>
+                      <a
+                        href={`${ROUTES.ADMIN}?login=admin`}
+                        role="menuitem"
+                        className="account-dropdown-item"
+                        onClick={() => setOpenLoginMenu('')}
+                      >
+                        Admin Login
+                      </a>
+                      <a
+                        href={`${ROUTES.COLLECTOR}?login=collector`}
+                        role="menuitem"
+                        className="account-dropdown-item"
+                        onClick={() => setOpenLoginMenu('')}
+                      >
+                        Collector Oversight Login
+                      </a>
+                    </div>
+                  )}
+                </div>
+              </div>
             )}
 
+            {authSession.authenticated && (
             <div className="account-menu-wrapper" ref={accountMenuRef}>
               <button
                 type="button"
@@ -1532,14 +1920,12 @@ export default function Dashboard({ initialPath }) {
                 }}
               >
                 <span className="account-avatar-dot" aria-hidden="true">
-                  {authSession.authenticated && authSession.actor?.fullName
+                  {authSession.actor?.fullName
                     ? authSession.actor.fullName.charAt(0).toUpperCase()
                     : '👤'}
                 </span>
                 <span className="account-trigger-label">
-                  {authSession.authenticated && authSession.actor?.fullName
-                    ? authSession.actor.fullName
-                    : t.header.account.profileMenuLabel}
+                  {authSession.actor?.fullName || t.header.account.profileMenuLabel}
                 </span>
                 <span className="account-caret" aria-hidden="true">▾</span>
               </button>
@@ -1548,10 +1934,18 @@ export default function Dashboard({ initialPath }) {
                 <div className="account-dropdown" role="menu">
                   <div className="account-dropdown-status">
                     <span>
-                      {authSession.authenticated && authSession.actor?.fullName
-                        ? `${authSession.actor.fullName} (${authSession.role})`
-                        : t.header.account.notSignedInTag}
+                      {authSession.actor?.fullName || 'Signed In'} ({authSession.role})
                     </span>
+                    {authSession.actor?.departmentCode && (
+                      <small style={{ display: 'block', color: '#475569' }}>
+                        Department: {authSession.actor.departmentCode.replace(/_/g, ' ')}
+                      </small>
+                    )}
+                    {authSession.actor?.email && (
+                      <small style={{ display: 'block', color: '#64748b' }}>
+                        {authSession.actor.email}
+                      </small>
+                    )}
                   </div>
 
                   {authSession.role === 'ROLE_CITIZEN' && (
@@ -1570,34 +1964,47 @@ export default function Dashboard({ initialPath }) {
                         className="account-dropdown-item"
                         onClick={(event) => handleNavClick(event, ROUTES.HISTORY)}
                       >
-                        {t.header.nav?.history || 'Complaint History'}
+                        My Complaints / History
+                      </a>
+                      <a
+                        href={ROUTES.TRACK}
+                        role="menuitem"
+                        className="account-dropdown-item"
+                        onClick={(event) => handleNavClick(event, ROUTES.TRACK)}
+                      >
+                        Track Complaint
                       </a>
                     </>
                   )}
-                  {!authSession.authenticated && (
+
+                  {isStaffRole(authSession.role) && (
                     <a
-                      href={ROUTES.LOGIN}
+                      href={
+                        authSession.role === 'ROLE_COLLECTOR'
+                          ? ROUTES.COLLECTOR
+                          : authSession.role === 'ROLE_ADMIN'
+                            ? ROUTES.ADMIN
+                            : ROUTES.OFFICER
+                      }
                       role="menuitem"
                       className="account-dropdown-item"
-                      onClick={(event) => handleNavClick(event, ROUTES.LOGIN)}
                     >
-                      {t.header.account.loginButton}
+                      Open My Workspace
                     </a>
                   )}
 
-                  {authSession.authenticated && (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className="account-dropdown-item account-dropdown-logout"
-                      onClick={handleLogoutClick}
-                    >
-                      {t.header.account.logout}
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="account-dropdown-item account-dropdown-logout"
+                    onClick={handleLogoutClick}
+                  >
+                    {t.header.account.logout}
+                  </button>
                 </div>
               )}
             </div>
+            )}
 
             <button
               ref={mobileMenuBtnRef}
@@ -1684,9 +2091,12 @@ export default function Dashboard({ initialPath }) {
         )}
       </header>
 
-      <NoticeTicker notices={publicNotices} language={language} onNavigate={handleNavClick} />
-
-      <ConnectivityBanner language={language} />
+      <ConnectivityBanner
+        language={language}
+        pendingCount={offlineDrafts.filter((d) => d.state !== SYNC_STATES.SYNCED).length}
+        isSyncing={isOfflineSyncing}
+        onSyncNow={activeCitizenId ? () => runOfflineSync({ force: true }) : null}
+      />
 
       <main className="portal-main" id="main-content" tabIndex={-1}>
         {isStaffOnCitizenRoute ? (
@@ -1713,28 +2123,89 @@ export default function Dashboard({ initialPath }) {
           </section>
         ) : (
         <>
-        {(currentPath === ROUTES.HOME || currentPath === ROUTES.CITIZEN || currentPath === ROUTES.CITIZEN_DASHBOARD) && (
+        {(currentPath === ROUTES.HOME || currentPath === ROUTES.CITIZEN) && (
           <HomePage
             t={t}
             pt={pt}
             language={language}
             departmentCatalog={departmentCatalog}
-            catalogStatus={catalogStatus}
-            onRetryCatalog={handleRetryDepartmentCatalog}
             onNavigate={handleNavClick}
             onOpenAssistant={() => {
               setIsA11yOpen(false);
               setIsChatOpen(true);
             }}
-            onSelectDepartment={(departmentCode) =>
-              setFormData((prev) => ({ ...prev, category: departmentCode, subCategory: '' }))
-            }
-            requestedComingSoonId={requestedComingSoonId}
-            onClearRequestedComingSoon={() => setRequestedComingSoonId(null)}
           />
         )}
 
-        {(currentPath === ROUTES.LOGIN || currentPath === ROUTES.CITIZEN_LOGIN || currentPath === ROUTES.CITIZEN_REGISTER) && (
+        {currentPath === ROUTES.ABOUT && (
+          <AboutPage t={t} onNavigate={handleNavClick} />
+        )}
+
+        {(currentPath === ROUTES.DEPARTMENTS || Boolean(deptCodeFromPath)) && (
+          <DepartmentsPage
+            pt={pt}
+            language={language}
+            departmentCatalog={departmentCatalog}
+            catalogStatus={catalogStatus}
+            selectedCode={deptCodeFromPath}
+            onRetryCatalog={handleRetryDepartmentCatalog}
+            onSelectDepartment={(departmentCode, subCategoryCode = '') =>
+              setFormData((prev) => ({
+                ...prev,
+                category: departmentCode,
+                subCategory: subCategoryCode || '',
+              }))
+            }
+            onNavigate={handleNavClick}
+          />
+        )}
+
+        {currentPath === ROUTES.RULES && (
+          <RulesPage pt={pt} onNavigate={handleNavClick} />
+        )}
+
+        {currentPath === ROUTES.SERVICES && (
+          <ServicesPage
+            pt={pt}
+            onSelectDepartment={(departmentCode) =>
+              setFormData((prev) => ({ ...prev, category: departmentCode, subCategory: '' }))
+            }
+            onNavigate={handleNavClick}
+            onOpenAssistant={() => {
+              setIsA11yOpen(false);
+              setIsChatOpen(true);
+            }}
+          />
+        )}
+
+        {currentPath === ROUTES.GUIDANCE && (
+          <GuidancePage onNavigate={handleNavClick} />
+        )}
+
+        {currentPath === ROUTES.RTI && (
+          <RtiPage pt={pt} onNavigate={handleNavClick} />
+        )}
+
+        {(currentPath === ROUTES.NOTICES || Boolean(noticeIdFromPath)) && (
+          <NoticeBoardPage pt={pt} noticeId={noticeIdFromPath} onNavigate={handleNavClick} />
+        )}
+
+        {currentPath === ROUTES.CONTACTS && (
+          <ContactsPage
+            t={t}
+            onNavigate={handleNavClick}
+            onOpenAssistant={() => {
+              setIsA11yOpen(false);
+              setIsChatOpen(true);
+            }}
+          />
+        )}
+
+        {currentPath === ROUTES.NOT_FOUND && (
+          <NotFoundPage onNavigate={handleNavClick} />
+        )}
+
+        {currentPath === ROUTES.LOGIN && (
           <LoginPage
             t={t}
             language={language}
@@ -1752,7 +2223,7 @@ export default function Dashboard({ initialPath }) {
           />
         )}
 
-        {(currentPath === ROUTES.PROFILE || currentPath === ROUTES.CITIZEN_PROFILE || currentPath === ROUTES.CITIZEN_SECURITY) && (
+        {currentPath === ROUTES.PROFILE && (
           <ProfilePage
             t={t}
             language={language}
@@ -1763,7 +2234,7 @@ export default function Dashboard({ initialPath }) {
           />
         )}
 
-        {(currentPath === ROUTES.REGISTER || currentPath === ROUTES.COMPLAINTS_NEW) && (
+        {isRegisterRoute(currentPath) && (
           <RegisterPage
             t={t}
             language={language}
@@ -1801,7 +2272,6 @@ export default function Dashboard({ initialPath }) {
             onStartNewComplaint={handleStartNewComplaint}
             attachments={attachments}
             attachmentErrorKeys={attachmentErrorKeys}
-            documentUploadEnabled={documentUploadEnabled}
             onAddAttachments={handleAddAttachments}
             onRemoveAttachment={handleRemoveAttachment}
             policyState={policyState}
@@ -1816,11 +2286,25 @@ export default function Dashboard({ initialPath }) {
             onChangePolicyAnswer={handleChangePolicyAnswer}
             policySaveState={policySaveState}
             onRetryPolicyAnswers={handleRetryPolicyAnswers}
+            saveOnDevice={saveOnDevice}
+            onToggleSaveOnDevice={setSaveOnDevice}
+            offlineDrafts={offlineDrafts}
+            isOfflineSyncing={isOfflineSyncing}
+            offlineNotice={offlineNotice}
+            onSaveDraftOffline={() => handleSaveDraftOffline({ queueConfirm: false })}
+            onQueueConfirmOffline={() => handleSaveDraftOffline({ queueConfirm: true })}
+            onSyncOfflineDrafts={() => runOfflineSync({ force: true })}
+            onResumeOfflineDraft={handleResumeOfflineDraft}
+            onRetryOfflineDraft={(item) => runOfflineSync({ force: true, onlyLocalId: item.localId })}
+            onDiscardOfflineDraft={handleDiscardOfflineDraft}
+            onSignInToSync={handleLoginForDraft}
+            onKeepLocalVersion={(item) => runOfflineSync({ force: true, onlyLocalId: item.localId, forceOverwrite: true })}
+            onLoadServerVersion={handleLoadServerDraft}
             onNavigate={handleNavClick}
           />
         )}
 
-        {(currentPath === ROUTES.TRACK || currentPath === ROUTES.COMPLAINTS_TRACK) && (
+        {isTrackRoute(currentPath) && (
           <TrackPage
             t={t}
             language={language}
@@ -1837,7 +2321,7 @@ export default function Dashboard({ initialPath }) {
           />
         )}
 
-        {(currentPath === ROUTES.HISTORY || currentPath === ROUTES.CITIZEN_COMPLAINTS) && (
+        {currentPath === ROUTES.HISTORY && (
           <HistoryPage
             t={t}
             authSession={authSession}
@@ -1850,166 +2334,33 @@ export default function Dashboard({ initialPath }) {
           <StaffActivatePage onNavigate={handleNavClick} />
         )}
 
-        {(currentPath === ROUTES.STAFF_LOGIN || currentPath === ROUTES.ADMIN_LOGIN) && (
+        {currentPath === ROUTES.STAFF_LOGIN && (
           <StaffLoginPage
             onLoginSuccess={async (res) => {
               await refreshSession();
-              navigateTo(res?.role === 'ROLE_ADMIN' ? ROUTES.ADMIN_DASHBOARD : ROUTES.OFFICER_DASHBOARD);
+              navigateTo(res?.role === 'ROLE_ADMIN' ? ROUTES.ADMIN : ROUTES.OFFICER);
             }}
             onNavigate={handleNavClick}
           />
         )}
 
-        {(currentPath === ROUTES.OFFICER || currentPath === ROUTES.OFFICER_DASHBOARD || currentPath === ROUTES.DEPT_HEAD_DASHBOARD) && (
+        {currentPath === ROUTES.OFFICER && (
           <OfficerPortalPage authSession={authSession} onNavigate={handleNavClick} />
         )}
 
-        {(currentPath === ROUTES.ADMIN || currentPath === ROUTES.ADMIN_DASHBOARD) && (
+        {(currentPath === ROUTES.ADMIN || currentPath === ROUTES.ADMIN_DATASETS) && (
           <AdminPortalPage authSession={authSession} onNavigate={handleNavClick} />
-        )}
-
-        {currentPath === ROUTES.COLLECTOR && (
-          <CollectorPortalPage authSession={authSession} onNavigate={handleNavClick} />
-        )}
-
-        {currentPath === ROUTES.GIS && <GisPortalPage mode="landing" onNavigate={handleNavClick} />}
-        {currentPath === ROUTES.GIS_CITY && <GisPortalPage mode="city" onNavigate={handleNavClick} />}
-        {currentPath === ROUTES.GIS_DISTRICT && <GisPortalPage mode="district" onNavigate={handleNavClick} />}
-
-        {currentPath === ROUTES.DEPARTMENTS && (
-          <DepartmentsDirectoryPage
-            departments={departmentCatalog}
-            onNavigate={handleNavClick}
-            onSelectDepartment={(code) => setFormData((prev) => ({ ...prev, category: code, subCategory: '' }))}
-          />
-        )}
-        {currentPath.startsWith(`${ROUTES.DEPARTMENTS}/`) && (
-          <DepartmentDetailPage
-            departmentId={currentPath.slice(`${ROUTES.DEPARTMENTS}/`.length)}
-            departments={departmentCatalog}
-            onNavigate={handleNavClick}
-            onSelectDepartment={(code) => setFormData((prev) => ({ ...prev, category: code, subCategory: '' }))}
-          />
-        )}
-
-        {currentPath === ROUTES.NOTICES && <NoticesPage onNavigate={handleNavClick} />}
-        {currentPath.startsWith(`${ROUTES.NOTICES}/`) && (
-          <NoticesPage noticeId={currentPath.slice(`${ROUTES.NOTICES}/`.length)} onNavigate={handleNavClick} />
-        )}
-
-        {currentPath === ROUTES.CONTACT && <ContactUsPage onNavigate={handleNavClick} />}
-
-        {(currentPath === ROUTES.ABOUT || currentPath === ROUTES.ABOUT_ADMIN) && (
-          <StaticInfoPage
-            title="About JANA SEVA 3.0 — Nanded Municipal & District Portal"
-            subtitle="Prototype civic grievance redressal & municipal document portal for Nanded Waghala City and Nanded District, Maharashtra."
-            items={[
-              { heading: 'Public-First Architecture', body: 'Visitors can explore departments, public notices, RTS/RTI guidance, and City/District GIS without creating an account.' },
-              { heading: 'Human-in-the-Loop Governance', body: 'GURU AI and OCR provide classification and verification assistance; authorized municipal officers make all official decisions.' }
-            ]}
-            links={[{ label: 'Official NWCMC Portal', href: 'https://nwcmc.gov.in/' }, { label: 'Nanded District Portal', href: 'https://nanded.gov.in/' }]}
-            onNavigate={handleNavClick}
-          />
-        )}
-
-        {currentPath === ROUTES.CITIZEN_SERVICES && (
-          <StaticInfoPage
-            title="Citizen Services Directory"
-            subtitle="Access grievance filing, tracking, history, public notices, and municipal GIS."
-            items={[
-              { heading: 'Grievance Redressal (Pipeline A)', body: 'Submit complaints with GURU AI classification, track queue position, and view transparent audit history.' },
-              { heading: 'Municipal Document Applications (Pipeline B)', body: 'Birth Certificate, Death Certificate, Food Licence, Building Permission, and Licence Renewal workflows.' }
-            ]}
-            links={[{ label: 'Official NWCMC Portal', href: 'https://nwcmc.gov.in/' }]}
-            onNavigate={handleNavClick}
-          />
-        )}
-
-        {currentPath === ROUTES.ACTS_RULES && (
-          <StaticInfoPage
-            title="Acts & Rules"
-            subtitle="Authoritative municipal governance references."
-            items={[
-              { heading: 'Maharashtra Municipal Corporations Act', body: 'Governs municipal corporation powers, sanitation, water supply, roads, and public health duties.' },
-              { heading: 'Official Circulars & GRs', body: 'Consult official Government of Maharashtra and NWCMC portals for legally binding notifications.' }
-            ]}
-            links={[{ label: 'Maharashtra Government', href: 'https://maharashtra.gov.in/' }, { label: 'NWCMC', href: 'https://nwcmc.gov.in/' }]}
-            onNavigate={handleNavClick}
-          />
-        )}
-
-        {currentPath === ROUTES.RTS && (
-          <StaticInfoPage
-            title="Maharashtra Right to Public Services (RTS)"
-            subtitle="Service timelines and citizen charter information."
-            items={[
-              { heading: 'Time-Bound Service Delivery', body: 'Eligible municipal services and grievance categories track SLA targets and escalation milestones.' }
-            ]}
-            links={[{ label: 'Aaple Sarkar RTS', href: 'https://aaplesarkar.mahaonline.gov.in/' }]}
-            onNavigate={handleNavClick}
-          />
-        )}
-
-        {currentPath === ROUTES.RTI && (
-          <StaticInfoPage
-            title="Right to Information (RTI)"
-            subtitle="Public information access and statutory guidance."
-            items={[
-              { heading: 'RTI Act 2005', body: 'Citizens may request public information through designated Public Information Officers (PIOs) via official municipal channels.' }
-            ]}
-            links={[{ label: 'NWCMC Official Portal', href: 'https://nwcmc.gov.in/' }, { label: 'Nanded District Portal', href: 'https://nanded.gov.in/' }]}
-            onNavigate={handleNavClick}
-          />
-        )}
-
-        {(currentPath === ROUTES.FAQ || currentPath === ROUTES.POLICIES || currentPath === ROUTES.PRIVACY || currentPath === ROUTES.ACCESSIBILITY) && (
-          <StaticInfoPage
-            title="Portal Policies, FAQ & Accessibility"
-            subtitle="Security, privacy, and WCAG accessibility commitments."
-            items={[
-              { heading: 'Privacy & Data Protection', body: 'Passwords use Argon2id, sessions use RS256 JWT + HttpOnly refresh cookies, and public GIS never exposes citizen PII.' },
-              { heading: 'Accessibility', body: 'Supports EN/MR/HI switching, light/dark themes, high-contrast mode, font scaling, and keyboard navigation.' }
-            ]}
-            onNavigate={handleNavClick}
-          />
         )}
         </>
         )}
       </main>
 
-      <footer className="portal-footer">
-        <div className="footer-content">
-          <div className="footer-brand">
-            <h2>{t.footer.brandTitle}</h2>
-            <p>{t.footer.brandSubtitle}</p>
-            <span>{t.footer.motto}</span>
-          </div>
-
-          <div className="footer-info">
-            <h3>{t.footer.infoHeading}</h3>
-            <p>{t.footer.infoDescription}</p>
-            <div className="footer-links">
-              {navItems.map((item) => {
-                const href = item.section ? `${item.path}#${item.section}` : item.path;
-                return (
-                  <a
-                    key={`footer-${href}`}
-                    href={href}
-                    onClick={(event) => handleNavClick(event, item.path, item.section)}
-                  >
-                    {item.label}
-                  </a>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-
-        <div className="footer-bottom">
-          <p>{t.footer.copyright}</p>
-          <p>{pt.footer.disclaimer}</p>
-        </div>
-      </footer>
+      <HomeFooter
+        t={t}
+        pt={pt}
+        redesignCopy={getHomepageRedesignText(language)}
+        onNavigate={handleNavClick}
+      />
 
       <FloatingPortalTools
         pt={pt}
@@ -2041,6 +2392,7 @@ export default function Dashboard({ initialPath }) {
         onClose={() => setIsChatOpen(false)}
         messages={chatMessages}
         onSendMessage={handleSendChatMessage}
+        onClearMessages={() => setChatMessages([])}
       />
     </div>
   );

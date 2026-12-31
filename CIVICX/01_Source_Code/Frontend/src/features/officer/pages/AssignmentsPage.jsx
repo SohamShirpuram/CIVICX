@@ -14,7 +14,9 @@ import PriorityBadge from '../components/PriorityBadge.jsx';
 import SLATimer from '../components/SLATimer.jsx';
 import StatusBadge from '../components/StatusBadge.jsx';
 
-export default function AssignmentsPage({ complaints, onOpenComplaint }) {
+import { getAssignmentStatusLabel } from '../utils/workflowHelpers.js';
+
+export default function AssignmentsPage({ complaints, loading = false, error = '', onOpenComplaint }) {
   const activeAssignments = complaints.filter((c) => c.status !== 'Resolved');
 
   return (
@@ -23,6 +25,23 @@ export default function AssignmentsPage({ complaints, onOpenComplaint }) {
         title="Field Assignments"
         description="Track grievances assigned to ward engineers, inspectors, and technical squads"
       />
+
+      {error && (
+        <div
+          role="alert"
+          style={{
+            padding: '10px 14px',
+            marginBottom: 14,
+            borderRadius: 8,
+            background: 'var(--gov-red-soft)',
+            color: 'var(--gov-red)',
+            fontSize: '0.88rem',
+            fontWeight: 600,
+          }}
+        >
+          {error}
+        </div>
+      )}
 
       <TableShell>
         <Table>
@@ -38,21 +57,48 @@ export default function AssignmentsPage({ complaints, onOpenComplaint }) {
             </TableRow>
           </TableHead>
           <TableBody>
-            {activeAssignments.length === 0 && (
+            {loading && (
+              <TableRow>
+                <TableCell colSpan={7}>Loading assignments…</TableCell>
+              </TableRow>
+            )}
+            {!loading && activeAssignments.length === 0 && (
               <TableRow>
                 <TableCell colSpan={7}>
                   No active assignments found in your authorized scope.
                 </TableCell>
               </TableRow>
             )}
-            {activeAssignments.map((c) => (
+            {!loading && activeAssignments.map((c) => {
+              const assigneeLabel = getAssignmentStatusLabel(c);
+              const isAssigned = Boolean(c.assignedOfficerId);
+              return (
               <TableRow key={c.id}>
                 <TableCell>
                   <strong>{c.id}</strong>
                   <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>{c.category}</div>
+                  {(c.humanAttentionRequired || c.reopened) && (
+                    <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 4 }}>
+                      {c.humanAttentionRequired && (
+                        <span className="gov-badge badge-escalated" style={{ fontSize: '0.7rem' }}>
+                          Human Attention
+                        </span>
+                      )}
+                      {c.reopened && (
+                        <span className="gov-badge badge-in_progress" style={{ fontSize: '0.7rem' }}>
+                          Reopened
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </TableCell>
                 <TableCell>
-                  <strong>{c.assignedTo}</strong>
+                  <strong style={{ color: isAssigned ? 'var(--text-primary)' : 'var(--text-muted)' }}>
+                    {assigneeLabel}
+                  </strong>
+                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                    {isAssigned ? 'Assigned' : 'Unassigned'}
+                  </div>
                 </TableCell>
                 <TableCell>{c.department}</TableCell>
                 <TableCell>
@@ -74,7 +120,8 @@ export default function AssignmentsPage({ complaints, onOpenComplaint }) {
                   </Button>
                 </TableCell>
               </TableRow>
-            ))}
+              );
+            })}
           </TableBody>
         </Table>
       </TableShell>

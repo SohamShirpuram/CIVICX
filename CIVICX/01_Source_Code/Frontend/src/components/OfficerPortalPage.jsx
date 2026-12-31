@@ -3,9 +3,7 @@ import {
   fetchOfficerAttachmentBlob,
   fetchOfficerComplaintDetail,
   fetchOfficerComplaints,
-  fetchOfficerDashboard,
   fetchOfficerResolutionEvidenceBlob,
-  fetchOfficerWorkOrders,
   fetchSlaAlerts,
   fetchWardAnalytics,
   resolveOfficerComplaintWithEvidence,
@@ -21,9 +19,7 @@ export default function OfficerPortalPage({ authSession, onNavigate }) {
   const canReview = ['ROLE_SUPERVISOR', 'ROLE_ADMIN'].includes(role);
 
   const [tab, setTab] = useState('queue');
-  const [deptDashboard, setDeptDashboard] = useState(null);
   const [queue, setQueue] = useState([]);
-  const [workOrders, setWorkOrders] = useState([]);
   const [slaAlerts, setSlaAlerts] = useState([]);
   const [wardStats, setWardStats] = useState([]);
   const [selectedDetail, setSelectedDetail] = useState(null);
@@ -164,29 +160,9 @@ export default function OfficerPortalPage({ authSession, onNavigate }) {
     setIsLoading(true);
     setErrorMsg('');
     try {
-      const dash = await fetchOfficerDashboard().catch(() => null);
-      if (dash) {
-        setDeptDashboard(dash);
-      }
       if (tab === 'queue') {
-        const res = await fetchOfficerComplaints({ page: 0, size: 50 }).catch(() => null);
-        if (Array.isArray(res?.items) && res.items.length > 0) {
-          setQueue(res.items);
-        } else if (Array.isArray(dash?.complaints)) {
-          setQueue(dash.complaints.map((c) => ({
-            referenceId: c.public_ref || c.id,
-            grievanceId: c.id,
-            departmentCode: dash?.department?.code || 'DEPT',
-            severity: c.severity,
-            status: c.status,
-            humanReviewStatus: c.title || '—'
-          })));
-        } else {
-          setQueue([]);
-        }
-      } else if (tab === 'workOrders') {
-        const res = await fetchOfficerWorkOrders();
-        setWorkOrders(Array.isArray(res) ? res : []);
+        const res = await fetchOfficerComplaints({ page: 0, size: 50 });
+        setQueue(res?.items || []);
       } else if (tab === 'sla') {
         const res = await fetchSlaAlerts();
         setSlaAlerts(res?.items || []);
@@ -308,30 +284,13 @@ export default function OfficerPortalPage({ authSession, onNavigate }) {
     <section className="history-section page-section">
       <div className="history-container">
         <div className="history-heading">
-          <span className="section-tag">
-            {deptDashboard?.department ? `${deptDashboard.department.name} (${deptDashboard.department.code})` : role}
-          </span>
-          <h2>
-            {deptDashboard?.department
-              ? `${deptDashboard.department.name} — Officer Portal`
-              : 'Officer Grievance Workbench'}
-          </h2>
-          <p>Server-scoped department queue, SLA tracking, and resolution workflow.</p>
+          <span className="section-tag">{role}</span>
+          <h2>Officer Grievance Workbench</h2>
+          <p>Queue follows mandatory §8.2 safety-review priority ordering (CRITICAL pending review first).</p>
         </div>
-
-        {deptDashboard?.stats && (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '10px', marginBottom: '16px' }}>
-            <div className="review-panel"><strong>Total</strong><div style={{ fontSize: '1.4rem', fontWeight: 700 }}>{deptDashboard.stats.total ?? 0}</div></div>
-            <div className="review-panel"><strong>Pending</strong><div style={{ fontSize: '1.4rem', fontWeight: 700 }}>{deptDashboard.stats.pending ?? 0}</div></div>
-            <div className="review-panel"><strong>In Progress</strong><div style={{ fontSize: '1.4rem', fontWeight: 700 }}>{deptDashboard.stats.in_progress ?? 0}</div></div>
-            <div className="review-panel"><strong>Resolved</strong><div style={{ fontSize: '1.4rem', fontWeight: 700, color: '#16a34a' }}>{deptDashboard.stats.resolved ?? 0}</div></div>
-            <div className="review-panel"><strong>Overdue</strong><div style={{ fontSize: '1.4rem', fontWeight: 700, color: '#dc2626' }}>{deptDashboard.stats.overdue ?? 0}</div></div>
-          </div>
-        )}
 
         <div className="auth-actions-row" style={{ marginBottom: '16px' }}>
           <button type="button" className={tab === 'queue' ? 'primary-btn' : 'auth-secondary-btn'} onClick={() => setTab('queue')}>Queue</button>
-          <button type="button" className={tab === 'workOrders' ? 'primary-btn' : 'auth-secondary-btn'} onClick={() => setTab('workOrders')}>Work Orders</button>
           <button type="button" className={tab === 'sla' ? 'primary-btn' : 'auth-secondary-btn'} onClick={() => setTab('sla')}>SLA Alerts</button>
           <button type="button" className={tab === 'wards' ? 'primary-btn' : 'auth-secondary-btn'} onClick={() => setTab('wards')}>Ward Summary</button>
           <button type="button" className="tracking-clear-btn" onClick={loadData}>Refresh</button>
@@ -367,42 +326,6 @@ export default function OfficerPortalPage({ authSession, onNavigate }) {
                     <td>{row.humanReviewStatus}</td>
                     <td>
                       <button type="button" className="history-timeline-btn" onClick={() => openDetail(row.referenceId)}>
-                        Inspect
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-
-        {tab === 'workOrders' && (
-          <div className="history-table-wrapper">
-            <table className="history-table">
-              <thead>
-                <tr>
-                  <th>Reference ID</th>
-                  <th>Title</th>
-                  <th>Severity</th>
-                  <th>Status</th>
-                  <th>Queue State</th>
-                  <th>Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {workOrders.length === 0 && !isLoading && (
-                  <tr><td colSpan="6">No active work orders in your department.</td></tr>
-                )}
-                {workOrders.map((w) => (
-                  <tr key={w.id}>
-                    <td><strong>{w.public_ref || w.id}</strong></td>
-                    <td>{w.title}</td>
-                    <td>{w.severity || '—'}</td>
-                    <td>{w.status}</td>
-                    <td>{w.queue_state || 'QUEUED'}</td>
-                    <td>
-                      <button type="button" className="history-timeline-btn" onClick={() => openDetail(w.id || w.public_ref)}>
                         Inspect
                       </button>
                     </td>

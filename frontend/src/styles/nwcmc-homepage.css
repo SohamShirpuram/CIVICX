@@ -497,7 +497,7 @@
   color: #ffff00;
 }
 
-/* ---------- 10-Item Secondary Navigation Bar ---------- */
+/* ---------- 10-Item Secondary Navigation Bar (Original NWCMC Peach Accent) ---------- */
 .nwcmc-nav-bar {
   background: var(--nw-peach-surface);
   border-top: 2px solid #e6a97b;
@@ -530,6 +530,11 @@
 
 .nwcmc-themed[data-theme="dark"] .nwcmc-nav-link {
   color: #ffe5d1;
+}
+.nwcmc-themed[data-theme="dark"] .nwcmc-nav-bar {
+  background: #0d2240;
+  border-top-color: #854d2b;
+  border-bottom-color: #1b355c;
 }
 .nwcmc-themed[data-contrast="high"] .nwcmc-nav-link {
   color: #ffff00;
@@ -605,10 +610,11 @@
   margin: 0;
 }
 
+.nwcmc-hero-content h1,
 .nwcmc-hero-content h2 {
-  font-size: clamp(1.55em, 2.5vw, 2.35em);
+  font-size: clamp(1.75em, 2.8vw, 2.65em);
   font-weight: 800;
-  line-height: 1.32;
+  line-height: 1.24;
   letter-spacing: 0;
   color: #ffffff;
   margin: 0;
@@ -743,82 +749,6 @@
   font-size: 0.96em;
   line-height: 1.55;
   margin: 0;
-}
-
-/* ---------- Official State Leadership Strip ---------- */
-.nwcmc-state-leadership {
-  background: #ffffff;
-  border-bottom: 1px solid var(--nw-border);
-  padding: 22px 0;
-}
-
-.nwcmc-state-leadership-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 20px;
-}
-
-.nwcmc-state-leader-card {
-  background: #f9f2ec;
-  border: 1px solid #efe3d8;
-  border-radius: 10px;
-  padding: 24px 16px 22px;
-  text-align: center;
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
-  transition: transform 0.2s ease, box-shadow 0.2s ease;
-}
-
-.nwcmc-state-leader-card:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.08);
-}
-
-.nwcmc-state-leader-avatar {
-  width: 112px;
-  height: 112px;
-  border-radius: 50%;
-  margin: 0 auto 16px;
-  overflow: hidden;
-  background: #ffffff;
-  border: 2px solid #ffffff;
-  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
-}
-
-.nwcmc-state-leader-avatar img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-}
-
-.nwcmc-state-leader-name {
-  font-size: 1.05rem;
-  font-weight: 700;
-  color: #1e293b;
-  margin: 0 0 6px;
-  line-height: 1.3;
-}
-
-.nwcmc-state-leader-role {
-  font-size: 0.86rem;
-  color: #475569;
-  margin: 0;
-  line-height: 1.45;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-}
-
-@media (max-width: 960px) {
-  .nwcmc-state-leadership-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 520px) {
-  .nwcmc-state-leadership-grid {
-    grid-template-columns: 1fr;
-  }
 }
 
 /* ---------- Officials / Leadership ---------- */
@@ -1795,5 +1725,34 @@
   .nwcmc-search-icon-btn.is-listening {
     transition: none;
     animation: none;
+  }
+}
+
+/* Unified Public Header Login Dropdowns */
+.login-menus-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: nowrap;
+}
+
+.header-officer-login-btn {
+  background: var(--gov-saffron, #e8740c) !important;
+  color: #ffffff !important;
+  border-color: var(--gov-saffron, #e8740c) !important;
+}
+
+.login-choice-dropdown {
+  min-width: 220px;
+  right: 0;
+}
+
+@media (max-width: 640px) {
+  .login-menus-group {
+    gap: 6px;
+  }
+  .login-menus-group .header-login-btn {
+    font-size: 0.78rem;
+    padding: 6px 9px;
   }
 }

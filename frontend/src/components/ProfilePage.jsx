@@ -1,16 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   codeToLanguage,
-  confirmTotp,
   deleteProfilePhoto,
-  enrollTotp,
   fetchProfile,
   fetchProfilePhotoBlob,
   getApiErrorMessage,
   languageToCode,
-  listActiveSessions,
-  logoutAllSessions,
-  revokeSessionById,
   updateProfile,
   uploadProfilePhoto
 } from '../api/citizenApi.js';
@@ -36,9 +31,6 @@ export default function ProfilePage({
   const [statusMsg, setStatusMsg] = useState('');
   const [photoPreviewUrl, setPhotoPreviewUrl] = useState('');
   const [photoErrorKey, setPhotoErrorKey] = useState('');
-  const [sessionsList, setSessionsList] = useState([]);
-  const [totpUri, setTotpUri] = useState('');
-  const [totpCode, setTotpCode] = useState('');
   const photoUrlRef = useRef('');
 
   const revokePhotoUrl = () => {
@@ -83,11 +75,8 @@ export default function ProfilePage({
 
   useEffect(() => {
     loadProfile();
-    if (isCitizen) {
-      listActiveSessions().then((rows) => setSessionsList(Array.isArray(rows) ? rows : [])).catch(() => {});
-    }
     return () => revokePhotoUrl();
-  }, [loadProfile, isCitizen]);
+  }, [loadProfile]);
 
   const handleSave = async (e) => {
     e.preventDefault();
@@ -293,90 +282,9 @@ export default function ProfilePage({
               <p className="field-hint">
                 Registered mobile number and email address are unique identifiers. Contact municipal support for verified account changes.
               </p>
-
-              <div style={{ marginTop: '14px' }}>
-                <h4>Active Device Sessions ({sessionsList.length})</h4>
-                {sessionsList.map((s) => (
-                  <div key={s.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '6px 0' }}>
-                    <span>{s.description || 'Browser'} {s.current ? '(Current)' : ''}</span>
-                    {!s.current && (
-                      <button
-                        type="button"
-                        className="auth-link-btn"
-                        onClick={async () => {
-                          await revokeSessionById(s.id);
-                          setSessionsList((prev) => prev.filter((item) => item.id !== s.id));
-                        }}
-                      >
-                        Revoke
-                      </button>
-                    )}
-                  </div>
-                ))}
-              </div>
-
-              <div style={{ marginTop: '14px' }}>
-                {!totpUri ? (
-                  <button
-                    type="button"
-                    className="auth-secondary-btn"
-                    onClick={async () => {
-                      try {
-                        const res = await enrollTotp();
-                        setTotpUri(res?.otpauthUri || '');
-                      } catch (err) {
-                        setErrorMsg(getApiErrorMessage(err, 'Could not start MFA enrollment.'));
-                      }
-                    }}
-                  >
-                    Enable Optional Authenticator MFA
-                  </button>
-                ) : (
-                  <div style={{ marginTop: '8px' }}>
-                    <code style={{ wordBreak: 'break-all', display: 'block', marginBottom: '8px' }}>{totpUri}</code>
-                    <div style={{ display: 'flex', gap: '8px' }}>
-                      <input
-                        type="text"
-                        inputMode="numeric"
-                        maxLength={6}
-                        value={totpCode}
-                        onChange={(e) => setTotpCode(e.target.value)}
-                        placeholder="6-digit TOTP code"
-                      />
-                      <button
-                        type="button"
-                        className="primary-btn"
-                        onClick={async () => {
-                          try {
-                            await confirmTotp({ code: totpCode.trim() });
-                            setTotpUri('');
-                            setTotpCode('');
-                            setStatusMsg('Authenticator MFA enabled.');
-                          } catch (err) {
-                            setErrorMsg(getApiErrorMessage(err, 'Invalid authenticator code.'));
-                          }
-                        }}
-                      >
-                        Confirm MFA
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              <div className="profile-session-divider" style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
+              <div className="profile-session-divider">
                 <button type="button" className="profile-logout-btn" onClick={onLogout}>
                   {t.profile.settings.logoutButton}
-                </button>
-                <button
-                  type="button"
-                  className="auth-secondary-btn"
-                  onClick={async () => {
-                    await logoutAllSessions();
-                    if (onLogout) onLogout();
-                  }}
-                >
-                  Log Out All Devices
                 </button>
               </div>
             </div>
