@@ -1,9 +1,9 @@
 # JANA SEVA 3.0 / GURU V3 — Final Deployment Report
 
-- **Repository**: `https://github.com/SohamShirpuram/Guru.git` (`guru` remote, branch `feature/authentication-layer`)
-- **Deployed Commit**: `381aef89197442b16d7f6967775234ca632d4035` (`381aef8`)
-- **Backend Host**: Render (`https://guru-qyaw.onrender.com`, 512 MiB free tier) — **LIVE**
-- **Frontend Host**: Netlify (`https://nanded-muncipal-corp.netlify.app`, deploy `6b35d026d9a6abd3d3df7245`) — **LIVE**
+- **Evaluation Repository**: `https://github.com/SohamShirpuram/CIVICX.git` (branch `main` at `ceed987`, rollback tag `rollback-pre-eval-integration` at `0d80ab4`)
+- **Development Branch**: `feature/new-frontend-integration` (`6560e2f`, backup `backup/original-frontend` at `2163c5d`)
+- **Backend Host**: Render (`https://guru-qyaw.onrender.com`, 512 MiB free tier) — **UNRESPONSIVE / 502** in latest check (was `200 UP` earlier in session)
+- **Frontend Host**: Netlify (`https://nanded-muncipal-corp.netlify.app`, deploy `6b35e280e0aa8ea360a0905b`) — **LIVE (`HTTP 200` on `/`, `/login`, `/officer/login`)**
 - **AI Space**: Hugging Face Spaces (`https://vidhit10-guru-jana-seva-api.hf.space`)
 
 ## Live Production Verification (`2026-12-31`)
