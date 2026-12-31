@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { getApiErrorMessage, queryAssistant } from '../api/citizenApi.js';
+import { fetchGuruStatus, getApiErrorMessage, queryAssistant } from '../api/citizenApi.js';
 import {
   createSpeechPlaybackController,
   detectSpeechCapabilities,
@@ -39,6 +39,35 @@ export default function ChatbotWidget({
   const [showWelcomeWave, setShowWelcomeWave] = useState(false);
   const [showIntroGreeting, setShowIntroGreeting] = useState(false);
   const [isLauncherHovered, setIsLauncherHovered] = useState(false);
+  const [aiCapabilities, setAiCapabilities] = useState({
+    loaded: false,
+    guruAiEnabled: false,
+    chatbotEnabled: false,
+  });
+
+  useEffect(() => {
+    let cancelled = false;
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    fetchGuruStatus({ signal: controller?.signal })
+      .then((caps) => {
+        if (!cancelled) {
+          setAiCapabilities({
+            loaded: true,
+            guruAiEnabled: Boolean(caps?.guruAiEnabled),
+            chatbotEnabled: Boolean(caps?.chatbotEnabled),
+          });
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setAiCapabilities({ loaded: true, guruAiEnabled: false, chatbotEnabled: false });
+        }
+      });
+    return () => {
+      cancelled = true;
+      controller?.abort();
+    };
+  }, [isOpen]);
 
   const panelId = useId();
   const titleId = useId();
@@ -293,7 +322,13 @@ export default function ChatbotWidget({
               <div className="ai-status-row">
                 <span className={`ai-state-dot is-${visualState}`} aria-hidden="true" />
                 <span className="ai-state-label" role="status" aria-live="polite">
-                  {STATE_LABELS[visualState]}
+                  {visualState === 'idle'
+                    ? (!aiCapabilities.loaded
+                        ? 'Checking assistant availability…'
+                        : (aiCapabilities.chatbotEnabled
+                            ? STATE_LABELS.idle
+                            : 'Guided FAQ & Help (Live chat unavailable)'))
+                    : STATE_LABELS[visualState]}
                 </span>
               </div>
             </div>

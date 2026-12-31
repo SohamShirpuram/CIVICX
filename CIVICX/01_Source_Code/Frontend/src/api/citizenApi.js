@@ -353,7 +353,7 @@ export async function submitComplaintFeedback() {
 export async function queryAssistant() {
   throw new ApiError('unsupported', 501, {
     code: 'AI_DISABLED',
-    detail: 'GURU AI assistant is disabled while GURU_AI_ENABLED=false.'
+    detail: 'Conversational AI chat is currently unavailable. Please submit your complaint using the form or track an existing grievance.'
   });
 }
 
